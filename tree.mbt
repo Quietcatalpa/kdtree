@@ -1,0 +1,306 @@
+// A static k-d tree with the sliding-midpoint splitting rule
+// (Maneewongvatana and Mount 1999), the rule SciPy's cKDTree uses: each
+// node is cut at the middle of its widest side, and if that leaves one side
+// empty the cut slides to the nearest point. Every node keeps the tight
+// bounding box of its points, which queries use to skip whole subtrees.
+
+///|
+priv struct Node {
+  /// Points of this node are `index[start..<end]`.
+  start : Int32
+  end : Int32
+  /// Splitting dimension, or -1 for a leaf.
+  split_dim : Int32
+  left : Int32
+  right : Int32
+  /// Tight bounding box of the node's points.
+  lo : FixedArray[Double]
+  hi : FixedArray[Double]
+}
+
+///|
+/// A k-d tree over a fixed set of points.
+pub struct KdTree {
+  points : Points
+  /// Maximum number of points in a leaf.
+  leaf_size : Int32
+  priv index : FixedArray[Int32]
+  priv nodes : Array[Node]
+}
+
+///|
+fn KdTree::bounds(
+  self : KdTree,
+  start : Int32,
+  end : Int32,
+) -> (FixedArray[Double], FixedArray[Double]) {
+  let d = self.points.dim
+  let lo = FixedArray::make(d, @double.infinity)
+  let hi = FixedArray::make(d, @double.neg_infinity)
+  for p in start..<end {
+    let i = self.index[p]
+    for j in 0..<d {
+      let v = self.points.at(i, j)
+      if v < lo[j] {
+        lo[j] = v
+      }
+      if v > hi[j] {
+        hi[j] = v
+      }
+    }
+  }
+  (lo, hi)
+}
+
+///|
+fn KdTree::build(self : KdTree, start : Int32, end : Int32) -> Int32 {
+  let (lo, hi) = self.bounds(start, end)
+  let id = self.nodes.length()
+  self.nodes.push({ start, end, split_dim: -1, left: -1, right: -1, lo, hi, })
+  if end - start <= self.leaf_size {
+    return id
+  }
+  // widest side of the box
+  let mut dim = 0
+  let mut width = -1.0
+  for j in 0..<self.points.dim {
+    if hi[j] - lo[j] > width {
+      width = hi[j] - lo[j]
+      dim = j
+    }
+  }
+  if width <= 0.0 {
+    // all points coincide: keep them in one leaf
+    return id
+  }
+  let split = 0.5 * (lo[dim] + hi[dim])
+  // partition: coordinate < split to the left
+  let mut mid = start
+  for p in start..<end {
+    if self.points.at(self.index[p], dim) < split {
+      let t = self.index[p]
+      self.index[p] = self.index[mid]
+      self.index[mid] = t
+      mid = mid + 1
+    }
+  }
+  if mid == start {
+    // slide the cut down to the smallest point
+    let mut best = start
+    for p in start..<end {
+      if self.points.at(self.index[p], dim) <
+        self.points.at(self.index[best], dim) {
+        best = p
+      }
+    }
+    let t = self.index[start]
+    self.index[start] = self.index[best]
+    self.index[best] = t
+    mid = start + 1
+  } else if mid == end {
+    // slide the cut up to the largest point
+    let mut best = start
+    for p in start..<end {
+      if self.points.at(self.index[p], dim) >
+        self.points.at(self.index[best], dim) {
+        best = p
+      }
+    }
+    let t = self.index[end - 1]
+    self.index[end - 1] = self.index[best]
+    self.index[best] = t
+    mid = end - 1
+  }
+  let left = self.build(start, mid)
+  let right = self.build(mid, end)
+  self.nodes[id] = { start, end, split_dim: dim, left, right, lo, hi, }
+  id
+}
+
+///|
+/// Builds the tree. `leaf_size` (default 16, as in SciPy) trades build time
+/// against query time.
+pub fn KdTree::new(
+  points : Points,
+  leaf_size~ : Int32 = 16,
+) -> KdTree raise KdError {
+  if leaf_size < 1 {
+    raise BadArgument("leaf_size must be at least 1")
+  }
+  let t : KdTree = {
+    points,
+    leaf_size,
+    index: FixedArray::makei(points.n, i => i),
+    nodes: [],
+  }
+  if points.n > 0 {
+    ignore(t.build(0, points.n))
+  }
+  t
+}
+
+///|
+/// Number of nodes (for tests and statistics).
+pub fn KdTree::node_count(self : KdTree) -> Int32 {
+  self.nodes.length()
+}
+
+///|
+/// Depth of the deepest leaf (a single leaf has depth 1).
+pub fn KdTree::depth(self : KdTree) -> Int32 {
+  fn go(t : KdTree, id : Int32) -> Int32 {
+    let nd = t.nodes[id]
+    if nd.split_dim < 0 {
+      1
+    } else {
+      let a = go(t, nd.left)
+      let b = go(t, nd.right)
+      1 + (if a > b { a } else { b })
+    }
+  }
+  if self.nodes.length() == 0 {
+    0
+  } else {
+    go(self, 0)
+  }
+}
+
+///|
+/// Reduced distance from `q` to the nearest point of a node's box.
+fn KdTree::box_reduced(
+  self : KdTree,
+  id : Int32,
+  q : FixedArray[Double],
+  metric : Metric,
+) -> Double {
+  let nd = self.nodes[id]
+  let mut acc = 0.0
+  for j in 0..<self.points.dim {
+    let diff = if q[j] < nd.lo[j] {
+      nd.lo[j] - q[j]
+    } else if q[j] > nd.hi[j] {
+      q[j] - nd.hi[j]
+    } else {
+      0.0
+    }
+    acc = metric.accumulate(acc, diff)
+  }
+  acc
+}
+
+///|
+/// The current best candidates, sorted by (reduced distance, index).
+priv struct Best {
+  k : Int32
+  dist : Array[Double]
+  idx : Array[Int32]
+}
+
+///|
+fn Best::full(self : Best) -> Bool {
+  self.dist.length() >= self.k
+}
+
+///|
+/// Whether (d, i) would enter the candidate list.
+fn Best::accepts(self : Best, d : Double, i : Int32) -> Bool {
+  if !self.full() {
+    return true
+  }
+  let w = self.dist.length() - 1
+  d < self.dist[w] || (d == self.dist[w] && i < self.idx[w])
+}
+
+///|
+fn Best::insert(self : Best, d : Double, i : Int32) -> Unit {
+  // position after all entries that sort before (d, i)
+  let mut lo = 0
+  let mut hi = self.dist.length()
+  while lo < hi {
+    let m = (lo + hi) / 2
+    if self.dist[m] < d || (self.dist[m] == d && self.idx[m] < i) {
+      lo = m + 1
+    } else {
+      hi = m
+    }
+  }
+  self.dist.insert(lo, d)
+  self.idx.insert(lo, i)
+  if self.dist.length() > self.k {
+    ignore(self.dist.pop())
+    ignore(self.idx.pop())
+  }
+}
+
+///|
+fn KdTree::knn_visit(
+  self : KdTree,
+  id : Int32,
+  q : FixedArray[Double],
+  metric : Metric,
+  bound : Double,
+  best : Best,
+) -> Unit {
+  let nd = self.nodes[id]
+  if nd.split_dim < 0 {
+    for p in nd.start..<nd.end {
+      let i = self.index[p]
+      let d = self.points.reduced_to(i, q, metric)
+      if d < bound && best.accepts(d, i) {
+        best.insert(d, i)
+      }
+    }
+    return
+  }
+  let dl = self.box_reduced(nd.left, q, metric)
+  let dr = self.box_reduced(nd.right, q, metric)
+  let (first, d1, second, d2) = if dl <= dr {
+    (nd.left, dl, nd.right, dr)
+  } else {
+    (nd.right, dr, nd.left, dl)
+  }
+  for pair in [(first, d1), (second, d2)] {
+    let (child, dc) = pair
+    if dc >= bound {
+      continue
+    }
+    if best.full() && dc > best.dist[best.dist.length() - 1] {
+      continue
+    }
+    self.knn_visit(child, q, metric, bound, best)
+  }
+}
+
+///|
+/// The `k` nearest points to `q`, nearest first; ties are broken by the
+/// smaller index (SciPy leaves the order of tied points unspecified).
+/// Only points strictly closer than `upper_bound` are returned, so the
+/// result can be shorter than `k` (SciPy pads it with infinities instead).
+pub fn KdTree::knn(
+  self : KdTree,
+  q : FixedArray[Double],
+  k : Int32,
+  metric~ : Metric = Euclidean,
+  upper_bound~ : Double = @double.infinity,
+) -> Array[Neighbor] raise KdError {
+  check_query(self.points, q)
+  if k < 1 {
+    raise BadArgument("k must be at least 1, got \{k}")
+  }
+  if upper_bound.is_nan() || upper_bound <= 0.0 {
+    raise BadArgument("upper_bound must be positive")
+  }
+  let best : Best = { k, dist: [], idx: [], }
+  if self.points.n > 0 {
+    let bound = if upper_bound.is_inf() {
+      upper_bound
+    } else {
+      metric.reduce(upper_bound)
+    }
+    self.knn_visit(0, q, metric, bound, best)
+  }
+  Array::makei(best.dist.length(), r => {
+    index: best.idx[r],
+    distance: metric.finish(best.dist[r]),
+  })
+}

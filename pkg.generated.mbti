@@ -21,6 +21,16 @@ pub(all) suberror KdError {
 }
 
 // Types and methods
+pub struct KdTree {
+  points : Points
+  leaf_size : Int32
+  // private fields
+}
+pub fn KdTree::depth(Self) -> Int32
+pub fn KdTree::knn(Self, FixedArray[Double], Int32, metric? : Metric, upper_bound? : Double) -> Array[Neighbor] raise KdError
+pub fn KdTree::new(Points, leaf_size? : Int32) -> Self raise KdError
+pub fn KdTree::node_count(Self) -> Int32
+
 #derive(Eq, @debug.Debug)
 pub(all) enum Metric {
   Manhattan
