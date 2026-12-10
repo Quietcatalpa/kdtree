@@ -1,0 +1,148 @@
+// Range queries on a KdTree: all points within a radius of a query point,
+// and all points inside an axis-aligned box. Subtrees whose bounding box
+// cannot contain a match are skipped; subtrees whose box lies entirely
+// inside the query region are reported without testing each point.
+
+///|
+/// Reduced distance from `q` to the farthest corner of a node's box.
+fn KdTree::box_far_reduced(
+  self : KdTree,
+  id : Int32,
+  q : FixedArray[Double],
+  metric : Metric,
+) -> Double {
+  let nd = self.nodes[id]
+  let mut acc = 0.0
+  for j in 0..<self.points.dim {
+    let a = (q[j] - nd.lo[j]).abs()
+    let b = (q[j] - nd.hi[j]).abs()
+    acc = metric.accumulate(acc, if a > b { a } else { b })
+  }
+  acc
+}
+
+///|
+fn KdTree::collect_all(self : KdTree, id : Int32, out : Array[Int32]) -> Unit {
+  let nd = self.nodes[id]
+  for p in nd.start..<nd.end {
+    out.push(self.index[p])
+  }
+}
+
+///|
+fn KdTree::radius_visit(
+  self : KdTree,
+  id : Int32,
+  q : FixedArray[Double],
+  rr : Double,
+  metric : Metric,
+  out : Array[Int32],
+) -> Unit {
+  if self.box_reduced(id, q, metric) > rr {
+    return
+  }
+  if self.box_far_reduced(id, q, metric) <= rr {
+    // every corner is within reach, so every point is
+    self.collect_all(id, out)
+    return
+  }
+  let nd = self.nodes[id]
+  if nd.split_dim < 0 {
+    for p in nd.start..<nd.end {
+      let i = self.index[p]
+      if self.points.reduced_to(i, q, metric) <= rr {
+        out.push(i)
+      }
+    }
+  } else {
+    self.radius_visit(nd.left, q, rr, metric, out)
+    self.radius_visit(nd.right, q, rr, metric, out)
+  }
+}
+
+///|
+/// Indices of all points within distance `r` of `q` (boundary included),
+/// in ascending order (as SciPy's `query_ball_point(return_sorted=True)`).
+pub fn KdTree::within_radius(
+  self : KdTree,
+  q : FixedArray[Double],
+  r : Double,
+  metric~ : Metric = Euclidean,
+) -> Array[Int32] raise KdError {
+  check_query(self.points, q)
+  if r < 0.0 || r.is_nan() {
+    raise BadArgument("radius must be non-negative")
+  }
+  let out : Array[Int32] = []
+  if self.points.n > 0 {
+    self.radius_visit(0, q, metric.reduce(r), metric, out)
+  }
+  out.sort()
+  out
+}
+
+///|
+fn KdTree::box_visit(
+  self : KdTree,
+  id : Int32,
+  lo : FixedArray[Double],
+  hi : FixedArray[Double],
+  out : Array[Int32],
+) -> Unit {
+  let nd = self.nodes[id]
+  let mut inside = true
+  for j in 0..<self.points.dim {
+    if nd.hi[j] < lo[j] || nd.lo[j] > hi[j] {
+      return
+    }
+    if nd.lo[j] < lo[j] || nd.hi[j] > hi[j] {
+      inside = false
+    }
+  }
+  if inside {
+    self.collect_all(id, out)
+    return
+  }
+  if nd.split_dim < 0 {
+    for p in nd.start..<nd.end {
+      let i = self.index[p]
+      let mut ok = true
+      for j in 0..<self.points.dim {
+        let v = self.points.at(i, j)
+        if v < lo[j] || v > hi[j] {
+          ok = false
+          break
+        }
+      }
+      if ok {
+        out.push(i)
+      }
+    }
+  } else {
+    self.box_visit(nd.left, lo, hi, out)
+    self.box_visit(nd.right, lo, hi, out)
+  }
+}
+
+///|
+/// Indices of all points with `lo[j] <= x[j] <= hi[j]` in every dimension,
+/// in ascending order.
+pub fn KdTree::within_box(
+  self : KdTree,
+  lo : FixedArray[Double],
+  hi : FixedArray[Double],
+) -> Array[Int32] raise KdError {
+  check_query(self.points, lo)
+  check_query(self.points, hi)
+  for j in 0..<self.points.dim {
+    if lo[j] > hi[j] {
+      raise BadArgument("box has lo > hi in dimension \{j}")
+    }
+  }
+  let out : Array[Int32] = []
+  if self.points.n > 0 {
+    self.box_visit(0, lo, hi, out)
+  }
+  out.sort()
+  out
+}
