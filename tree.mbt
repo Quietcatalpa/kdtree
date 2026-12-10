@@ -240,11 +240,14 @@ fn KdTree::knn_visit(
   metric : Metric,
   bound : Double,
   best : Best,
+  stats : SearchStats,
 ) -> Unit {
+  stats.nodes_visited = stats.nodes_visited + 1
   let nd = self.nodes[id]
   if nd.split_dim < 0 {
     for p in nd.start..<nd.end {
       let i = self.index[p]
+      stats.distance_evals = stats.distance_evals + 1
       let d = self.points.reduced_to(i, q, metric)
       if d < bound && best.accepts(d, i) {
         best.insert(d, i)
@@ -267,7 +270,7 @@ fn KdTree::knn_visit(
     if best.full() && dc > best.dist[best.dist.length() - 1] {
       continue
     }
-    self.knn_visit(child, q, metric, bound, best)
+    self.knn_visit(child, q, metric, bound, best, stats)
   }
 }
 
@@ -283,6 +286,27 @@ pub fn KdTree::knn(
   metric~ : Metric = Euclidean,
   upper_bound~ : Double = @double.infinity,
 ) -> Array[Neighbor] raise KdError {
+  self.knn_with_stats(q, k, metric~, upper_bound~).0
+}
+
+///|
+/// Work done by one query: how many tree nodes were entered and how many
+/// point distances were computed (a brute-force search computes `n`).
+pub struct SearchStats {
+  mut nodes_visited : Int32
+  mut distance_evals : Int32
+}
+
+///|
+/// `knn` that also reports how much of the tree it had to look at.
+pub fn KdTree::knn_with_stats(
+  self : KdTree,
+  q : FixedArray[Double],
+  k : Int32,
+  metric~ : Metric = Euclidean,
+  upper_bound~ : Double = @double.infinity,
+) -> (Array[Neighbor], SearchStats) raise KdError {
+  let stats : SearchStats = { nodes_visited: 0, distance_evals: 0, }
   check_query(self.points, q)
   if k < 1 {
     raise BadArgument("k must be at least 1, got \{k}")
@@ -297,10 +321,11 @@ pub fn KdTree::knn(
     } else {
       metric.reduce(upper_bound)
     }
-    self.knn_visit(0, q, metric, bound, best)
+    self.knn_visit(0, q, metric, bound, best, stats)
   }
-  Array::makei(best.dist.length(), r => {
+  let found = Array::makei(best.dist.length(), r => {
     index: best.idx[r],
     distance: metric.finish(best.dist[r]),
   })
+  (found, stats)
 }
