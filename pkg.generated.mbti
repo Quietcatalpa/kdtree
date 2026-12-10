@@ -1,11 +1,49 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "Quietcatalpa/kdtree"
 
+import {
+  "moonbitlang/core/debug",
+}
+
 // Values
+pub fn brute_box(Points, FixedArray[Double], FixedArray[Double]) -> Array[Int32] raise KdError
+
+pub fn brute_knn(Points, FixedArray[Double], Int32, metric? : Metric) -> Array[Neighbor] raise KdError
+
+pub fn brute_radius(Points, FixedArray[Double], Double, metric? : Metric) -> Array[Int32] raise KdError
 
 // Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror KdError {
+  DimensionMismatch(expected~ : Int32, got~ : Int32)
+  NotFinite(point~ : Int32, dim~ : Int32)
+  BadArgument(String)
+}
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Metric {
+  Manhattan
+  Euclidean
+  Chebyshev
+}
+pub fn Metric::distance(Self, FixedArray[Double], FixedArray[Double]) -> Double
+
+#derive(Eq, @debug.Debug)
+pub struct Neighbor {
+  index : Int32
+  distance : Double
+}
+pub fn Neighbor::compare_to(Self, Self) -> Int32
+
+pub struct Points {
+  n : Int32
+  dim : Int32
+  coords : FixedArray[Double]
+}
+pub fn Points::at(Self, Int32, Int32) -> Double
+pub fn Points::from_rows(Array[Array[Double]]) -> Self raise KdError
+pub fn Points::point(Self, Int32) -> FixedArray[Double]
 
 // Type aliases
 
