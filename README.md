@@ -1,9 +1,16 @@
 # kdtree
 
-Exact nearest-neighbour search for MoonBit: build a k-d tree over points once, then ask for the k nearest points, everything within a radius, or everything inside a box -- results checked point-for-point against SciPy's cKDTree.
+Exact nearest-neighbour search for MoonBit: build a k-d tree over a set of points once, then ask
+for the k nearest points, everything within a radius, everything inside a box, or every pair of
+points closer than a distance — under the L1, L2 or L∞ metric. Every answer is checked against
+SciPy's `cKDTree` and against an exhaustive search.
 
-> **Status: under development** for the MoonBit Hackathon 2026 (December round).
-> Sections marked *TODO* are filled in as features land; nothing below is claimed until it has a test.
+MoonBit already has an approximate nearest-neighbour index (`yiwnagmolu/moonhnsw`, HNSW), which is
+the right tool for high-dimensional embeddings but may return near neighbours instead of the
+nearest ones. This library answers exactly, which is what low-dimensional data (map coordinates,
+2-D/3-D geometry, a handful of features) usually needs.
+
+> Status: all features below are implemented and tested (MoonBit Hackathon 2026, December round).
 
 ## Install
 
@@ -13,52 +20,145 @@ moon add Quietcatalpa/kdtree
 
 ## Quick start
 
-*TODO -- a runnable example with its real output.*
+```moonbit
+let pts = @kdtree.Points::from_rows([[116.40, 39.90], [117.20, 39.13], [114.51, 38.04], [121.47, 31.23]])
+let tree = @kdtree.KdTree::new(pts)
+for nb in tree.knn([116.0, 39.5], 2) { println("index \{nb.index}  distance \{nb.distance}") }
+```
+
+Output (real, from the test suite):
+
+```
+index 0  distance 0.565685424949241
+index 1  distance 1.25574678976297
+```
+
+`tree.within_radius([116.0, 39.5], 1.5)` gives `[0, 1]` and
+`tree.within_box([114.0, 38.0], [118.0, 40.0])` gives `[0, 1, 2]`.
+
+### Command line
 
 ```bash
-moon run cmd/main -- --points cities.csv --query 116.4,39.9 --k 3
+moon run cmd/main -- --points examples/cities.csv --label city --query 121.5,37.5 --k 3 --metric l1
+```
+
+```
+3 nearest of 15 points (L1)
+rank  label         distance
+1     Yantai        0.09
+2     Weihai        0.63
+3     Dalian        1.52
+```
+
+Other queries: `--radius R`, `--box 120,36:123,39`, `--pairs R`; `--cols x,y` picks coordinate
+columns, `--leaf-size N` tunes the tree. Run with `--help` for the full usage.
+
+### Example program
+
+`moon run examples/knn_classify` classifies 200 held-out points of two interleaved half-moons by a
+majority vote of their k nearest training points:
+
+```
+k = 1: accuracy 0.985  confusion [99, 1] [2, 98]
+k = 5: accuracy 0.98  confusion [99, 1] [3, 97]
+k = 15: accuracy 0.98  confusion [99, 1] [3, 97]
 ```
 
 ## API at a glance
 
-*TODO*
+| Call | Returns |
+|---|---|
+| `Points::from_rows(rows)` | validated point set (equal dimensions, finite coordinates) |
+| `KdTree::new(points, leaf_size=16)` | the tree |
+| `tree.knn(q, k, metric=Euclidean, upper_bound=inf)` | up to `k` `Neighbor { index, distance }`, nearest first |
+| `tree.knn_with_stats(q, k, ...)` | the same plus `SearchStats { nodes_visited, distance_evals }` |
+| `tree.within_radius(q, r, metric=Euclidean)` | indices with distance `<= r`, ascending |
+| `tree.within_box(lo, hi)` | indices inside the closed box, ascending |
+| `tree.pairs_within(r, metric=Euclidean)` | all `(i, j)`, `i < j`, with distance `<= r`, sorted |
+| `tree.count_within(q, r, metric=Euclidean)` | number of points within `r` |
+| `brute_knn`, `brute_radius`, `brute_box` | exhaustive reference versions of the queries |
+| `Metric::{Manhattan, Euclidean, Chebyshev}` | L1, L2, L∞ |
+
+Errors (`KdError`): `DimensionMismatch`, `NotFinite`, `BadArgument` (k < 1, negative radius,
+`lo > hi`, `leaf_size < 1`).
+
+## How it works
+
+* **Construction (sliding midpoint).** Each node is cut at the middle of the widest side of its
+  points' bounding box. If that leaves one side empty, the cut slides to the nearest point, so
+  every node shrinks and long thin boxes cannot pile up (Maneewongvatana and Mount 1999; this is
+  also SciPy's rule). Leaves hold at most `leaf_size` points; coincident points share one leaf.
+* **Search.** A query walks the tree depth first, nearer child first, and skips any subtree whose
+  bounding box is already farther than the current k-th best candidate. Distances are compared in
+  "reduced" form (sum of squares for L2) and the square root is taken once at the end.
+* **Range queries** also report a whole subtree at once when its box lies entirely inside the
+  query region.
+
+How much work the tree saves — 20 000 uniform random points, 5 nearest neighbours, averaged over
+200 queries (a brute-force search computes 20 000 distances):
+
+| dimension | distances computed | nodes visited |
+|---|---|---|
+| 2 | 27 | 16 |
+| 3 | 55 | 25 |
+| 5 | 166 | 65 |
+| 8 | 776 | 238 |
+
+The growth with dimension is the curse of dimensionality: k-d trees shine in low dimensions; for
+hundreds of dimensions use an approximate index.
 
 ## How it is verified
 
-Every numeric result is compared against SciPy 1.15.3 scipy.spatial.cKDTree (BSD-3-Clause).
-`tools/gen_golden.py` regenerates the expected values into `testdata/golden/`
-(pinned versions in `tools/requirements.txt`); `moon test` checks them.
+* **Against SciPy 1.15.3 `cKDTree`** (`tools/gen_golden.py` → `testdata/golden/*.json` →
+  `golden_gen_test.mbt`, 396 tests): four point sets (500 uniform 2-D points, 300 Gaussian 5-D
+  points, 400 points in four 3-D clusters, 200 points on a line), 8 query points each, k = 1, 5, 17
+  and a radius query under p = 1, 2, ∞, plus `query_pairs`. Neighbour indices and radius/pair
+  results are identical; distances agree to a relative 1e-12 (SciPy takes the 1/p power of the
+  reduced distance, which can differ in the last bit).
+* **Against the exhaustive search**, on random point sets including integer grids full of exact
+  ties and duplicate points: more than 2 000 k-NN queries and 1 200 radius/box queries over all
+  metrics and several leaf sizes, all identical (same indices, same distances, same order).
 
 ```bash
-python -m pip install -r tools/requirements.txt
+python -m pip install -r tools/requirements.txt   # only to regenerate golden data
 python tools/gen_golden.py
 moon test
 ```
 
 ## Not in scope
 
-- Approximate nearest-neighbour search (use an HNSW library such as yiwnagmolu/moonhnsw)
-- Insert / delete after build (the tree is static; rebuild instead)
-- Metrics other than Minkowski p = 1, 2, infinity
-- GPU or SIMD acceleration
+* Approximate nearest-neighbour search (see `yiwnagmolu/moonhnsw`)
+* Inserting or deleting points after construction (rebuild the tree instead)
+* Metrics other than Minkowski p = 1, 2, ∞; periodic boundaries
+* GPU or SIMD acceleration
 
 ## Known limitations
 
-*None recorded yet.*
+* **Ties.** Points at exactly the same distance are returned by increasing index. SciPy leaves
+  their order unspecified, so with exact ties the order can differ from SciPy (the set is the same).
+* **Padding.** When fewer than `k` points exist (or lie within `upper_bound`), `knn` returns fewer
+  results; SciPy instead pads with distance `inf` and index `n`.
+* **Recursion depth.** Construction and search are recursive. Sliding-midpoint trees are shallow
+  on ordinary data (depth 13–14 for 20 000 random points), but adversarial inputs such as points
+  whose spacing grows exponentially can make the tree as deep as the number of points.
 
 ## Development notes
 
-AI tools were used to help write code, tests and documentation. Design decisions,
-scope and the verification method (golden tests against the reference
-implementation) are the author's, and every result is checked by the tests above.
+AI tools were used to help write code, tests and documentation. The design (sliding-midpoint
+tree, deterministic tie order, brute-force reference) and the verification method are the
+author's, and every result is checked by the tests above.
 
 ## References
 
-- SciPy 1.15.3 `scipy.spatial.cKDTree` -- reference implementation for all golden tests (BSD-3-Clause). No code is copied.
-- Bentley (1975), 'Multidimensional binary search trees used for associative searching'.
-- Friedman, Bentley & Finkel (1977), 'An algorithm for finding best matches in logarithmic expected time'.
-- Maneewongvatana & Mount (1999), 'It's okay to be skinny, if your friends are fat' -- sliding-midpoint splitting.
+* SciPy 1.15.3, `scipy.spatial.cKDTree` — reference implementation for the golden tests
+  (BSD-3-Clause). No code is copied.
+* J. L. Bentley (1975), "Multidimensional binary search trees used for associative searching",
+  *Communications of the ACM* 18(9).
+* J. H. Friedman, J. L. Bentley, R. A. Finkel (1977), "An algorithm for finding best matches in
+  logarithmic expected time", *ACM Transactions on Mathematical Software* 3(3).
+* S. Maneewongvatana, D. M. Mount (1999), "It's okay to be skinny, if your friends are fat",
+  4th CGC Workshop on Computational Geometry.
 
 ## License
 
-MIT -- see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE).
