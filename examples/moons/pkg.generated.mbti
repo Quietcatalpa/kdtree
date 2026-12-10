@@ -1,0 +1,19 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "Quietcatalpa/kdtree/examples/moons"
+
+import {
+  "Quietcatalpa/kdtree",
+}
+
+// Values
+pub fn classify(@kdtree.KdTree, Array[Int32], FixedArray[Double], Int32) -> Int32 raise
+
+pub fn evaluate(Int32) -> (Double, Array[Array[Int32]]) raise
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

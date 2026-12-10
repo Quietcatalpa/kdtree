@@ -1,0 +1,5 @@
+import {
+  "Quietcatalpa/kdtree/examples/moons",
+}
+
+pkgtype(kind: "executable")
