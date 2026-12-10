@@ -101,6 +101,19 @@ test "golden kdtree {name} radius q{qi} {metric}" {{
 }}
 """)
                 count += 1
+        # all pairs closer than a radius chosen to give a few hundred pairs
+        r_pairs = {"uniform2d_500": 0.04, "gauss5d_300": 0.9, "clusters3d_400": 0.12, "line1d_200": 0.3}[name]
+        for p, metric in METRICS:
+            pairs = sorted(tree.query_pairs(r_pairs, p=p))
+            payload.setdefault("pairs", []).append(dict(p=str(p), r=r_pairs, pairs=pairs))
+            flat = [v for pr in pairs for v in pr]
+            body.append(f"""
+///|
+test "golden kdtree {name} pairs {metric}" {{
+  check_pairs(points_{name}(), {mbt_float(r_pairs)}, @kdtree.Metric::{metric}, {mbt_ints(flat)})
+}}
+""")
+            count += 1
         GOLDEN.mkdir(parents=True, exist_ok=True)
         (GOLDEN / f"{name}.json").write_text(json.dumps(payload), encoding="utf-8", newline="\n")
     path = ROOT / "golden_gen_test.mbt"

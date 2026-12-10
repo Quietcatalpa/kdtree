@@ -32,3 +32,19 @@ fn check_radius(
   let tree = @kdtree.KdTree::new(pts)
   assert_eq(FixedArray::from_array(tree.within_radius(q, r, metric~)), want)
 }
+
+///|
+/// `want` holds SciPy's sorted pairs flattened as i0, j0, i1, j1, ...
+fn check_pairs(
+  pts : @kdtree.Points,
+  r : Double,
+  metric : @kdtree.Metric,
+  want : FixedArray[Int32],
+) -> Unit raise Error {
+  let tree = @kdtree.KdTree::new(pts)
+  let got = tree.pairs_within(r, metric~)
+  assert_eq(got.length() * 2, want.length())
+  for k in 0..<got.length() {
+    assert_eq(got[k], (want[2 * k], want[2 * k + 1]), msg="pair \{k}")
+  }
+}
