@@ -18,3 +18,7 @@ keywords = [
 ]
 
 description = "Exact nearest-neighbour search for MoonBit: a static k-d tree with k-NN, radius and box queries under L1/L2/Linf metrics, checked against SciPy cKDTree."
+
+import {
+  "moonbitlang/x@0.5.10",
+}

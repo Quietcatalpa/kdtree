@@ -1,5 +1,7 @@
-// import {
-//   "Quietcatalpa/kdtree" @lib,
-// }
+import {
+  "Quietcatalpa/kdtree/cli",
+  "moonbitlang/x/fs",
+  "moonbitlang/core/env",
+}
 
 pkgtype(kind: "executable")
