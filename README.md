@@ -350,6 +350,11 @@ so the tree prunes fewer subtrees.
 `moon test --frozen` reports 604 passing tests. CLI CSV regression tests cover column order,
 duplicate column selection, quoted fields, diagnostic line numbers and error precedence.
 
+Golden regeneration was verified with CPython 3.13.5, NumPy 2.2.6 and SciPy 1.15.3.
+Use the formatter bundled with Moon `0.1.20261207 (454d7df)`. From the repository root,
+generate the JSON fixtures and raw MoonBit tests first, then run `moon fmt` to reproduce
+the checked-in MoonBit formatting before running the tests.
+
 ```bash
 python -m pip install -r tools/requirements.txt   # only to regenerate golden data
 python tools/gen_golden.py
