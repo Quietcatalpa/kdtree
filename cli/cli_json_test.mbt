@@ -459,3 +459,39 @@ test "JSON boxsize supports periodic nearest, radius, box and pairs" {
   }
   assert_eq(empty_box, want_empty)
 }
+
+///|
+test "JSON header-only CSV without boxsize supports nearest and box" {
+  let nearest = run_json("label,x,y\n", [
+    "--label", "label", "--cols", "y,x", "--query", "1,2", "--k", "2",
+  ])
+  let want_nearest : Json = {
+    "mode": "nearest",
+    "columns": ["y", "x"],
+    "point_count": 0,
+    "metric": "l2",
+    "k": 2,
+    "queries": [
+      {
+        "query": [1, 2],
+        "neighbors": [],
+        "stats": { "nodes_visited": 0, "distance_evals": 0 },
+      },
+    ],
+  }
+  assert_eq(nearest, want_nearest)
+
+  let box = run_json("label,x,y\n", [
+    "--label", "label", "--cols", "y,x", "--box", "1,2:3,4",
+  ])
+  let want_box : Json = {
+    "mode": "box",
+    "columns": ["y", "x"],
+    "point_count": 0,
+    "lo": [1, 2],
+    "hi": [3, 4],
+    "neighbors": [],
+    "stats": { "nodes_visited": 0, "distance_evals": 0 },
+  }
+  assert_eq(box, want_box)
+}

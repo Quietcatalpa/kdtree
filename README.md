@@ -324,7 +324,7 @@ Low-level coordinate helpers do not perform runtime bounds or length checks:
 `KdError::NotFinite` reports `NaN` or either infinity in a point row (`point >= 0`), query
 point, or box corner (`point == -1`).
 `KdError::DimensionMismatch` reports a row, query, box-corner, `PerAxis` `boxsize`, or
-paired-tree dimension mismatch.
+paired-tree dimension mismatch (checked only when both trees are nonempty).
 `KdError::BadArgument` covers `k < 1`, non-positive or `NaN` upper bounds, negative or `NaN`
 radii, inverted boxes (Cartesian), non-positive or non-finite `boxsize`, out-of-range periodic
 points or box corners, mismatched `boxsize` in `count_neighbors`, out-of-range point indices in
@@ -345,8 +345,8 @@ points or box corners, mismatched `boxsize` in `count_neighbors`, out-of-range p
 * **k-NN candidates.** Two parallel arrays hold distances and indices. When
   `min(k, point_count) <= 32`, candidates stay sorted through binary search and
   insertion. Larger queries use the pair of arrays as a bounded binary max-heap
-  with the worst `(distance, index)` at the root. Heap updates take `O(log k)`
-  amortized time including array growth. Candidate storage is `O(min(k, point_count))`.
+  with the worst `(distance, index)` at the root. Heap updates take `O(log min(k, n))`
+  amortized time including array growth (`n = point_count`). Candidate storage is `O(min(k, point_count))`.
   Heap results are sorted once after traversal.
 * **Range queries** also report a whole subtree at once when its box lies entirely inside the
   query region. `count_within` adds the size of each fully covered subtree directly and uses
@@ -523,6 +523,9 @@ the original and current implementations. Tree construction is timed separately.
 256 sparse warm-up batches and 5 dense warm-up batches, each sample divides the monotonic
 clock time for one batch by its 64 queries. The table shows the median of nine samples
 per version and scenario from runs launched consecutively for each backend.
+In `examples/bench/radius_count.mbt`, both `kdtree_us` (`count_within`) and
+`collect_us` (`within_radius(...).length()`) now use this same warm-up and
+9-batch median sampling.
 
 | Target | Scenario | Before (µs/query) | After (µs/query) | Change |
 |---|---|---:|---:|---:|

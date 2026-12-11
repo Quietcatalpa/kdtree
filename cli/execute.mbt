@@ -60,26 +60,13 @@ fn load_queries(
 }
 
 ///|
-fn search_vector(
-  points : @kdtree.Points,
-  query : FixedArray[Double],
-) -> FixedArray[Double] {
-  // A header-only table has named columns, but the library point set has dimension zero.
-  if points.dim == 0 {
-    []
-  } else {
-    query
-  }
-}
-
-///|
 fn execute_nearest(
   tree : @kdtree.KdTree,
   queries : Array[FixedArray[Double]],
   raw_k : String?,
   metric : @kdtree.Metric,
   batch : Bool,
-) -> SearchResult raise CliError {
+) -> SearchResult raise {
   let k = match raw_k {
     Some(s) =>
       @string.parse_int(s) catch {
@@ -88,17 +75,14 @@ fn execute_nearest(
     None => 1
   }
   let rows = queries.map(query => {
-    let (found, stats) = tree.knn_with_stats(
-      search_vector(tree.points, query),
-      k,
-      metric~,
-    )
+    let (found, stats) = tree.knn_with_stats(query, k, metric~)
     let matches = found
       .iter()
       .map(neighbor => (neighbor.index, neighbor.distance))
     { query, count: found.length(), matches, stats, }
   }) catch {
-    _ => raise Usage("--k must be at least 1")
+    @kdtree.KdError::BadArgument(_) => raise Usage("--k must be at least 1")
+    err => raise err
   }
   NearestResult(metric, k~, batch~, rows~)
 }
@@ -110,22 +94,19 @@ fn execute_radius(
   raw_radius : String,
   metric : @kdtree.Metric,
   batch : Bool,
-) -> SearchResult raise CliError {
+) -> SearchResult raise {
   let radius = @string.parse_double(raw_radius) catch {
     _ => raise Usage("--radius needs a number")
   }
   let rows = queries.map(query => {
-    let (found, stats) = tree.within_radius_with_stats(
-      search_vector(tree.points, query),
-      radius,
-      metric~,
-    )
+    let (found, stats) = tree.within_radius_with_stats(query, radius, metric~)
     let matches = found
       .iter()
       .map(index => (index, try! tree.distance_to(index, query, metric~)))
     { query, count: found.length(), matches, stats, }
   }) catch {
-    _ => raise Usage("--radius needs r >= 0")
+    @kdtree.KdError::BadArgument(_) => raise Usage("--radius needs r >= 0")
+    err => raise err
   }
   RadiusResult(metric, radius~, raw_radius~, batch~, rows~)
 }
@@ -135,7 +116,7 @@ fn execute_box(
   tree : @kdtree.KdTree,
   table : Table,
   raw_box : String,
-) -> SearchResult raise CliError {
+) -> SearchResult raise {
   let corners = raw_box.split(":").map(v => v.to_owned()).collect()
   if corners.length() != 2 {
     raise Usage("--box expects LO,LO:HI,HI")
@@ -146,21 +127,12 @@ fn execute_box(
   if lo.length() != dim || hi.length() != dim {
     raise Usage("--box needs \{dim} coordinates per corner")
   }
-  if tree.points.dim == 0 {
-    for j in 0..<dim {
-      if lo[j] > hi[j] {
-        raise Usage("--box needs lo <= hi")
-      }
-    }
-  }
-  let (found, stats) = tree.within_box_with_stats(
-    search_vector(tree.points, lo),
-    search_vector(tree.points, hi),
-  ) catch {
+  let (found, stats) = tree.within_box_with_stats(lo, hi) catch {
     @kdtree.KdError::BadArgument(message) if !message.has_prefix(
         "box has lo > hi",
       ) => raise Usage(message)
-    _ => raise Usage("--box needs lo <= hi")
+    @kdtree.KdError::BadArgument(_) => raise Usage("--box needs lo <= hi")
+    err => raise err
   }
   BoxResult(lo, hi, found, stats)
 }
@@ -170,12 +142,13 @@ fn execute_pairs(
   tree : @kdtree.KdTree,
   raw_radius : String,
   metric : @kdtree.Metric,
-) -> SearchResult raise CliError {
+) -> SearchResult raise {
   let radius = @string.parse_double(raw_radius) catch {
     _ => raise Usage("--pairs needs a number")
   }
   let (pairs, stats) = tree.pairs_within_with_stats(radius, metric~) catch {
-    _ => raise Usage("--pairs needs r >= 0")
+    @kdtree.KdError::BadArgument(_) => raise Usage("--pairs needs r >= 0")
+    err => raise err
   }
   let matches = pairs
     .iter()
@@ -201,16 +174,26 @@ fn execute_request(
   tree : @kdtree.KdTree,
   read_file : (String) -> String raise,
 ) -> SearchResult raise CliError {
-  match request {
-    Nearest(source, raw_k) => {
-      let queries = load_queries(source, table.columns, read_file)
-      execute_nearest(tree, queries, raw_k, metric, source is FromFile(_))
+  try {
+    match request {
+      Nearest(source, raw_k) => {
+        let queries = load_queries(source, table.columns, read_file)
+        execute_nearest(tree, queries, raw_k, metric, source is FromFile(_))
+      }
+      Radius(source, raw_radius) => {
+        let queries = load_queries(source, table.columns, read_file)
+        execute_radius(tree, queries, raw_radius, metric, source is FromFile(_))
+      }
+      Box(raw_box) => execute_box(tree, table, raw_box)
+      Pairs(raw_radius) => execute_pairs(tree, raw_radius, metric)
     }
-    Radius(source, raw_radius) => {
-      let queries = load_queries(source, table.columns, read_file)
-      execute_radius(tree, queries, raw_radius, metric, source is FromFile(_))
-    }
-    Box(raw_box) => execute_box(tree, table, raw_box)
-    Pairs(raw_radius) => execute_pairs(tree, raw_radius, metric)
+  } catch {
+    Usage(msg) => raise Usage(msg)
+    @kdtree.KdError::DimensionMismatch(expected~, got~) =>
+      raise Usage("dimension mismatch: expected \{expected}, got \{got}")
+    @kdtree.KdError::NotFinite(point~, dim~) =>
+      raise Usage("non-finite coordinate at point \{point}, dimension \{dim}")
+    @kdtree.KdError::BadArgument(msg) => raise Usage(msg)
+    _ => raise Usage("unexpected query execution error")
   }
 }

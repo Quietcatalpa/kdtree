@@ -157,6 +157,7 @@ test "errors are reported, not thrown" {
       #|--queries reads a CSV without a header, one query per row, in coordinate
       #|column order.
       #|--boxsize enables periodic distances with one length or one per column.
+      #|It also applies to seam-crossing --box (lo > hi); points must lie in [0, L).
       #|--json prints one JSON object with results and search statistics.
     ),
   )
@@ -489,5 +490,29 @@ test "boxsize supports periodic nearest, radius, seam box, pairs and errors" {
       "--points", "torus.csv", "--label", "label", "--boxsize", "8", "--box", "8,0:1,1",
     ]),
     "error: box dimension 0 needs lo in [0, 8) and hi in [0, 8]",
+  )
+}
+
+///|
+test "header-only CSV without boxsize preserves read_table dim and query outputs" {
+  let table = @cli.read_table("lon,lat\r\n \n", [], None)
+  assert_eq(table.points.n, 0)
+  assert_eq(table.points.dim, 0)
+  assert_eq(table.columns, ["lon", "lat"])
+
+  let args = ["--points", "header.csv", "--cols", "lat,lon"]
+  assert_eq(
+    run(args + ["--query", "1,2", "--k", "2"]),
+    "0 nearest of 0 points (L2)\nrank  label  distance\n",
+  )
+  assert_eq(
+    run(args + ["--query", "1,2", "--radius", "0"]),
+    "0 of 0 points within 0 (L2)\n",
+  )
+  assert_eq(run(args + ["--box", "1,2:3,4"]), "0 of 0 points inside the box\n")
+  assert_eq(run(args + ["--box", "1,4:3,2"]), "error: --box needs lo <= hi")
+  assert_eq(
+    run(args + ["--pairs", "1"]),
+    "0 pairs within 1 (L2) among 0 points\n",
   )
 }

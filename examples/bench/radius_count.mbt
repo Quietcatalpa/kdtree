@@ -1,4 +1,21 @@
 ///|
+fn[T] measure_median_us(
+  queries : Array[FixedArray[Double]],
+  warmup_batches : Int32,
+  batches : Int32,
+  query : (FixedArray[Double]) -> T raise @kdtree.KdError,
+) -> (Double, Array[Double]) raise @kdtree.KdError {
+  ignore(mean_query_us(queries, warmup_batches, query))
+  let samples = []
+  for _ in 0..<batches {
+    samples.push(mean_query_us(queries, 1, query))
+  }
+  let ordered = samples.copy()
+  ordered.sort()
+  (ordered[batches / 2], samples)
+}
+
+///|
 fn run_radius_count() -> Unit raise @kdtree.KdError {
   let width = 1000
   let height = 100
@@ -34,20 +51,19 @@ fn run_radius_count() -> Unit raise @kdtree.KdError {
         }
       }
     }
-    ignore(mean_query_us(queries, warmup_batches, count))
     let batches = 9
-    let samples = []
-    for _ in 0..<batches {
-      samples.push(mean_query_us(queries, 1, count))
-    }
-    let ordered = samples.copy()
-    ordered.sort()
-    let count_us = ordered[batches / 2]
-    let collect_us = mean_query_us(queries, 1, collect)
+    let (count_us, samples) = measure_median_us(
+      queries, warmup_batches, batches, count,
+    )
+    let (collect_us, collect_samples) = measure_median_us(
+      queries, warmup_batches, batches, collect,
+    )
     println(
       "\{n},\{dim},\{scenario},\{build_ms},\{count_us},\{collect_us},\{collect_us / count_us}",
     )
     let raw_us = samples.map(us => us.to_string()).join(",")
     println("radius_count_samples_us,\{scenario},\{raw_us}")
+    let raw_collect_us = collect_samples.map(us => us.to_string()).join(",")
+    println("radius_collect_samples_us,\{scenario},\{raw_collect_us}")
   }
 }

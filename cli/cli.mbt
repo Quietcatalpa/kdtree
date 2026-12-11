@@ -45,6 +45,7 @@ pub let usage : String =
   #|--queries reads a CSV without a header, one query per row, in coordinate
   #|column order.
   #|--boxsize enables periodic distances with one length or one per column.
+  #|It also applies to seam-crossing --box (lo > hi); points must lie in [0, L).
   #|--json prints one JSON object with results and search statistics.
 
 ///|
@@ -89,7 +90,7 @@ fn build_tree(
     }
   }
   try {
-    let points = if table.points.n == 0 && boxsize is Some(_) {
+    let points = if table.points.n == 0 {
       @kdtree.Points::from_rows([], empty_dim=table.columns.length())
     } else {
       table.points
