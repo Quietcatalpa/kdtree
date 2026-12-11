@@ -29,12 +29,21 @@ fn mean_build_ms(
 }
 
 ///|
-fn run_case(n : Int32, dim : Int32) -> Unit raise @kdtree.KdError {
+fn seeded_knn_inputs(
+  n : Int32,
+  dim : Int32,
+) -> (Array[FixedArray[Double]], @kdtree.Points) raise @kdtree.KdError {
   let rng = @random.Rand::chacha8(seed=b"kdtree-benchmark-seed-20261211-1")
   let queries = Array::makei(64, _ => FixedArray::makei(dim, _ => rng.double()))
   let points = @kdtree.Points::from_rows(
     Array::makei(n, _ => Array::makei(dim, _ => rng.double())),
   )
+  (queries, points)
+}
+
+///|
+fn run_case(n : Int32, dim : Int32) -> Unit raise @kdtree.KdError {
+  let (queries, points) = seeded_knn_inputs(n, dim)
 
   // Warm up construction and keep that tree for the queries.
   let leaf_size = 16
@@ -63,6 +72,14 @@ fn run_case(n : Int32, dim : Int32) -> Unit raise @kdtree.KdError {
 
 ///|
 fn main {
+  let args = @env.args()
+  let stats_only = args.contains("--knn-heap-stats")
+  if stats_only || args.contains("--knn-heap") {
+    run_knn_heap(stats_only) catch {
+      _ => abort("k-NN heap benchmark failed")
+    }
+    return
+  }
   println("points,dimensions,k,build_ms,kdtree_us,brute_us,speedup")
   for n in [10000, 100000] {
     for dim in [2, 3, 5, 8] {

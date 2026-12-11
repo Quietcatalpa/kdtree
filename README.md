@@ -222,6 +222,12 @@ inverted boxes and `leaf_size < 1`.
   of the sum of squares directly. Near the limits of squaring it scales the differences by a
   power of two and converts the norm back to the original scale. k-NN ordering and bounds use the
   resulting rounded distances.
+* **k-NN candidates.** Two parallel arrays hold distances and indices. When
+  `min(k, point_count) <= 32`, candidates stay sorted through binary search and
+  insertion. Larger queries use the pair of arrays as a bounded binary max-heap
+  with the worst `(distance, index)` at the root. Heap updates take `O(log k)`
+  amortized time including array growth. Candidate storage is `O(min(k, point_count))`.
+  Heap results are sorted once after traversal.
 * **Range queries** also report a whole subtree at once when its box lies entirely inside the
   query region. `count_within` adds the size of each fully covered subtree directly and uses
   traversal-stack space without building an array of matches.
@@ -309,6 +315,68 @@ Across both targets, the tree queried about 418× to 9,658× faster than the lib
 `brute_knn` in 2–3 dimensions and about 31× to 324× faster in 8 dimensions. The speedup drops
 as the search ball around the query intersects more node boxes in higher dimensions,
 so the tree prunes fewer subtrees.
+
+#### Bounded k-NN candidates
+
+```bash
+moon run --frozen --release --target wasm-gc examples/bench -- --knn-heap
+moon run --frozen --release --target js examples/bench -- --knn-heap
+```
+
+The seeded cases reuse the original ChaCha8 seed `kdtree-benchmark-seed-20261211-1`
+and its 64 queries with `n = 10000`, `dim = 2`, and `leaf_size = 16`.
+The reverse single-leaf case stores `[[10000.0], [9999.0], ..., [1.0]]` and
+queries `[0.0]` with `n = k = leaf_size = 10000`. Each mode checks the complete
+ordered results against `brute_knn` outside timing. Run the same commands with
+`--knn-heap-stats` to compare the two traversal counters on every query before timing.
+
+Both release builds used the same benchmark code on Windows with an Intel Core i9-14900HX.
+Moon and `moonrun` were `0.1.20261207 (454d7df, 2026-12-07)`. The JavaScript runtime
+was Node.js v24.15.0. Each case uses 5 warm-up batches and 9 timed batches. Each batch
+runs 131,072 queries for `k = 1` and `k = 5`, 2,048 for `k = 1024`, and 16 for the
+reverse leaf. Tree construction, input generation and comparisons run outside timing.
+The 193 queries per target returned identical traversal counts in both versions.
+
+| Target | Case | Before (µs/query) | After (µs/query) | Change |
+|---|---|---:|---:|---:|
+| `wasm-gc` | Seeded, k = 1 | 0.674 | 0.645 | -4.3% |
+| `wasm-gc` | Seeded, k = 5 | 0.882 | 0.967 | +9.6% |
+| `wasm-gc` | Seeded, k = 1024 | 265.893 | 277.039 | +4.2% |
+| `wasm-gc` | Reverse single leaf | 17522.106 | 761.400 | 23.0× faster |
+| `js` | Seeded, k = 1 | 0.973 | 0.894 | -8.2% |
+| `js` | Seeded, k = 5 | 2.707 | 2.336 | -13.7% |
+| `js` | Seeded, k = 1024 | 1712.724 | 319.815 | -81.3% |
+| `js` | Reverse single leaf | 233701.306 | 911.162 | 256.5× faster |
+
+<details>
+<summary>Raw batch samples (µs/query)</summary>
+
+```text
+target,scenario,k,version,9 samples in measurement order
+wasm-gc,seeded,1,before,0.6888694763183594,0.6972801208496093,0.6671524047851562,0.6542251586914062,0.6815818786621093,0.6848518371582031,0.6355911254882812,0.6744873046875,0.6515365600585937
+wasm-gc,seeded,1,after,0.6442520141601563,0.65673828125,0.6595664978027345,0.6424049377441406,0.6665748596191406,0.6453887939453125,0.6526664733886719,0.6388641357421875,0.64210205078125
+wasm-gc,seeded,5,before,0.8823699951171875,0.8486793518066407,0.8743972778320312,0.8700149536132813,0.8806808471679687,0.8984146118164062,0.9118743896484375,0.9675025939941406,1.718071746826172
+wasm-gc,seeded,5,after,0.9725822448730468,0.971112060546875,0.9774475097656251,0.9670799255371094,0.9193199157714843,0.9226646423339844,0.9168411254882813,0.9054885864257812,1.694538879394531
+wasm-gc,seeded,1024,before,265.893359375,280.13232421875,263.14443359374997,258.288818359375,274.385009765625,258.07919921875,280.86630859375,277.299658203125,263.7251953125
+wasm-gc,seeded,1024,after,269.01835937500005,295.08247070312495,277.038818359375,283.31552734375003,289.053173828125,274.3765625,303.088916015625,266.603857421875,271.93598632812495
+wasm-gc,reverse_leaf,10000,before,18057.96875,18390.325,17503.100000000002,17522.10625,16764.78125,17125.31875,17824.337499999998,19700.868749999998,16992.3
+wasm-gc,reverse_leaf,10000,after,797.5375,1607.55625,889.43125,761.4,488.56249999999994,808.98125,555.9125,560.2375,611.375
+js,seeded,1,before,1.0547172546386732,1.0045257568359385,0.9541778564453127,0.988428497314453,0.9869178771972649,0.9734687805175792,0.9628952026367182,0.9518264770507802,0.9635726928710966
+js,seeded,1,after,0.8866737365722651,0.9020622253417959,0.8859390258789055,0.9145652770996098,0.8938835144042968,0.8874412536621097,0.8877647399902332,0.9113014221191416,0.9135910034179691
+js,seeded,5,before,2.707279968261721,3.199908447265625,2.629460144042972,2.634737396240233,2.6707298278808578,3.102660369873049,2.74391174316406,2.6705406188964815,2.8292160034179696
+js,seeded,5,after,1.243695831298828,1.8577812194824246,2.3416938781738277,2.4334884643554684,2.4700668334960985,2.6121887207031307,2.335709381103515,2.3353897094726546,2.328691864013674
+js,seeded,1024,before,1723.6295410156242,1657.0083496093737,1743.1539550781245,1790.6120605468736,1736.1194335937498,1682.0020019531264,1686.0676269531255,1712.724072265626,1702.356884765628
+js,seeded,1024,after,308.1180175781251,329.5871093749998,309.2420898437505,319.81469726562574,348.3213867187498,315.7383300781245,339.7578125000002,317.56557617187565,340.0300781249994
+js,reverse_leaf,10000,before,233872.7062500002,239726.73124999984,253796.44999999984,233776.50625000024,224073.8999999994,224746.05000000066,233701.30625000002,231719.43750000081,231048.95000000033
+js,reverse_leaf,10000,after,865.6750000000102,962.099999999964,911.1624999999322,1033.53125000001,853.8937499999975,978.7812499999973,880.9250000000475,892.8499999999531,995.7500000000437
+```
+
+</details>
+
+The original sorted implementation moves `2 × sum(0..9999) = 99,990,000` array
+slots in the reverse leaf. This count follows from inserting each new candidate
+at the front of both arrays. The heap appends each result and adjusts along a path
+from that slot toward the root.
 
 #### Radius count
 
@@ -400,7 +468,10 @@ wasm-gc-initial,sparse,after,1.6265625,1.2453125,1.18125,1.3390625,1.1734375,1.2
   sliding fallback. Stress tests build and query separate sets of 100,000 collinear points and
   100,000 coincident points, and traverse a tree with 1,000 levels.
 
-`moon test --frozen` reports 604 passing tests. CLI CSV regression tests cover column order,
+`moon test --frozen` reports 607 passing tests. Candidate regression tests compare k-NN
+against exhaustive search and both original traversal counts for capacities 32 and 33,
+oversized k, ties, distance overflow and exclusive finite bounds across several leaf sizes.
+CLI CSV regression tests cover column order,
 duplicate column selection, quoted fields, diagnostic line numbers and error precedence.
 
 Golden regeneration was verified with CPython 3.13.5, NumPy 2.2.6 and SciPy 1.15.3.
@@ -439,7 +510,8 @@ moon test --frozen
 ## Development notes
 
 The root package keeps point storage in `points.mbt`, distance calculations in `metric.mbt`,
-and query argument checks in `validation.mbt`. The exhaustive queries in `brute.mbt` share
+query argument checks in `validation.mbt`, and k-NN candidates in `knn_candidates.mbt`.
+The exhaustive queries in `brute.mbt` share
 argument checks with the tree and scan each point independently of tree traversal.
 
 AI tools were used to help write code, tests and documentation. The design (sliding-midpoint
@@ -459,6 +531,10 @@ author's, and every result is checked by the tests above.
   [workload sampler](examples/work_stats/main.mbt), [MIT](LICENSE).
 * The [radius-count benchmark grid](examples/bench/radius_count.mbt) is synthetic data created
   for this project ([MIT](LICENSE)).
+* The [reverse single-leaf k-NN benchmark](examples/bench/knn_heap.mbt) is synthetic data
+  created for this project. The [array-backed binary max-heap](knn_candidates.mbt) is implemented
+  here under [MIT](LICENSE) using the standard
+  [binary heap structure described by NIST](https://xlinux.nist.gov/dads/HTML/binaryheap.html).
 * MoonBit core, `json`, `random` and `bench` — CLI JSON serialization and parsing, seeded
   sampling for randomized CLI comparisons and synthetic benchmark inputs, and monotonic timing
   for the benchmark (Apache-2.0).

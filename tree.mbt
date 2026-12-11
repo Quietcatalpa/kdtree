@@ -229,50 +229,6 @@ pub fn Neighbor::compare_to(self : Neighbor, other : Neighbor) -> Int32 {
 }
 
 ///|
-/// The current best candidates, sorted by (distance, index).
-priv struct Best {
-  k : Int32
-  dist : Array[Double]
-  idx : Array[Int32]
-}
-
-///|
-fn Best::full(self : Best) -> Bool {
-  self.dist.length() >= self.k
-}
-
-///|
-/// Whether (d, i) would enter the candidate list.
-fn Best::accepts(self : Best, d : Double, i : Int32) -> Bool {
-  if !self.full() {
-    return true
-  }
-  let w = self.dist.length() - 1
-  d < self.dist[w] || (d == self.dist[w] && i < self.idx[w])
-}
-
-///|
-fn Best::insert(self : Best, d : Double, i : Int32) -> Unit {
-  // position after all entries that sort before (d, i)
-  let mut lo = 0
-  let mut hi = self.dist.length()
-  while lo < hi {
-    let m = (lo + hi) / 2
-    if self.dist[m] < d || (self.dist[m] == d && self.idx[m] < i) {
-      lo = m + 1
-    } else {
-      hi = m
-    }
-  }
-  self.dist.insert(lo, d)
-  self.idx.insert(lo, i)
-  if self.dist.length() > self.k {
-    ignore(self.dist.pop())
-    ignore(self.idx.pop())
-  }
-}
-
-///|
 fn KdTree::knn_search(
   self : KdTree,
   q : FixedArray[Double],
@@ -289,7 +245,7 @@ fn KdTree::knn_search(
     if bounded && distance >= bound {
       continue
     }
-    if best.full() && distance > best.dist[best.dist.length() - 1] {
+    if best.full() && distance > best.worst_distance() {
       continue
     }
     stats.nodes_visited = stats.nodes_visited + 1
@@ -368,13 +324,9 @@ pub fn KdTree::knn_with_stats(
   let stats : SearchStats = { nodes_visited: 0, distance_evals: 0, }
   check_query(self.points, q)
   check_knn_args(k, upper_bound)
-  let best : Best = { k, dist: [], idx: [], }
+  let best = Best::new(k, self.points.n)
   if self.points.n > 0 {
     self.knn_search(q, metric, upper_bound, best, stats)
   }
-  let found = Array::makei(best.dist.length(), r => {
-    index: best.idx[r],
-    distance: best.dist[r],
-  })
-  (found, stats)
+  (best.into_neighbors(), stats)
 }
