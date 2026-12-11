@@ -1,8 +1,8 @@
 ///|
-fn mean_query_us(
+fn[T] mean_query_us(
   queries : Array[FixedArray[Double]],
   passes : Int32,
-  query : (FixedArray[Double]) -> Array[@kdtree.Neighbor] raise @kdtree.KdError,
+  query : (FixedArray[Double]) -> T raise @kdtree.KdError,
 ) -> Double raise @kdtree.KdError {
   let bench = @timing.Bench()
   let start = @timing.monotonic_clock_start()
@@ -15,6 +15,20 @@ fn mean_query_us(
 }
 
 ///|
+fn mean_build_ms(
+  points : @kdtree.Points,
+  leaf_size : Int32,
+) -> Double raise @kdtree.KdError {
+  let builds = 5
+  let bench = @timing.Bench()
+  let start = @timing.monotonic_clock_start()
+  for _ in 0..<builds {
+    bench.keep(@kdtree.KdTree::new(points, leaf_size~))
+  }
+  @timing.monotonic_clock_end(start) / (1000.0 * builds.to_double())
+}
+
+///|
 fn run_case(n : Int32, dim : Int32) -> Unit raise @kdtree.KdError {
   let rng = @random.Rand::chacha8(seed=b"kdtree-benchmark-seed-20261211-1")
   let queries = Array::makei(64, _ => FixedArray::makei(dim, _ => rng.double()))
@@ -23,15 +37,9 @@ fn run_case(n : Int32, dim : Int32) -> Unit raise @kdtree.KdError {
   )
 
   // Warm up construction and keep that tree for the queries.
-  let tree = @kdtree.KdTree::new(points)
-  let builds = 5
-  let bench = @timing.Bench()
-  let start = @timing.monotonic_clock_start()
-  for _ in 0..<builds {
-    bench.keep(@kdtree.KdTree::new(points))
-  }
-  let build_ms = @timing.monotonic_clock_end(start) /
-    (1000.0 * builds.to_double())
+  let leaf_size = 16
+  let tree = @kdtree.KdTree::new(points, leaf_size~)
+  let build_ms = mean_build_ms(points, leaf_size)
 
   for k in [1, 5] {
     // Warm up both methods and compare their full, ordered results.
@@ -62,5 +70,8 @@ fn main {
         _ => abort("Benchmark failed for n=\{n}, dim=\{dim}")
       }
     }
+  }
+  run_radius_count() catch {
+    _ => abort("Radius count benchmark failed")
   }
 }

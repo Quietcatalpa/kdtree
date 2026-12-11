@@ -4,6 +4,12 @@
 // inside the query region are reported without testing each point.
 
 ///|
+priv enum RadiusOutput {
+  CollectIndices(Array[Int32])
+  CountOnly
+}
+
+///|
 /// Distance from `q` to the farthest corner of a node's box.
 fn KdTree::box_far_distance(
   self : KdTree,
@@ -37,27 +43,35 @@ fn KdTree::radius_search(
   q : FixedArray[Double],
   r : Double,
   metric : Metric,
-  out : Array[Int32],
-  stats : SearchStats,
-) -> Unit {
+  output : RadiusOutput,
+) -> (Int32, Int32, Int32) {
   let stack = [0]
+  let mut count = 0
+  let mut nodes_visited = 0
+  let mut distance_evals = 0
   while stack.pop() is Some(id) {
     if self.box_distance(id, q, metric) > r {
       continue
     }
-    stats.nodes_visited += 1
+    nodes_visited += 1
+    let nd = self.nodes[id]
     if self.box_far_distance(id, q, metric) <= r {
       // every corner is within reach, so every point is
-      self.collect_all(id, out)
+      match output {
+        CollectIndices(out) => self.collect_all(id, out)
+        CountOnly => count += nd.end - nd.start
+      }
       continue
     }
-    let nd = self.nodes[id]
     if nd.split_dim < 0 {
       for p in nd.start..<nd.end {
         let i = self.index[p]
-        stats.distance_evals += 1
+        distance_evals += 1
         if self.points.distance_to(i, q, metric) <= r {
-          out.push(i)
+          match output {
+            CollectIndices(out) => out.push(i)
+            CountOnly => count += 1
+          }
         }
       }
     } else {
@@ -65,6 +79,11 @@ fn KdTree::radius_search(
       stack.push(nd.left)
     }
   }
+  let hits = match output {
+    CollectIndices(out) => out.length()
+    CountOnly => count
+  }
+  (hits, nodes_visited, distance_evals)
 }
 
 ///|
@@ -90,12 +109,33 @@ pub fn KdTree::within_radius_with_stats(
   check_query(self.points, q)
   check_radius_arg(r)
   let out : Array[Int32] = []
-  let stats : SearchStats = { nodes_visited: 0, distance_evals: 0, }
-  if self.points.n > 0 {
-    self.radius_search(q, r, metric, out, stats)
+  if self.points.n == 0 {
+    return (out, { nodes_visited: 0, distance_evals: 0, })
   }
+  let (_, nodes_visited, distance_evals) = self.radius_search(
+    q,
+    r,
+    metric,
+    CollectIndices(out),
+  )
   out.sort()
-  (out, stats)
+  (out, { nodes_visited, distance_evals, })
+}
+
+///|
+/// Number of points within distance `r` of `q` (boundary included).
+pub fn KdTree::count_within(
+  self : KdTree,
+  q : FixedArray[Double],
+  r : Double,
+  metric~ : Metric = Euclidean,
+) -> Int32 raise KdError {
+  check_query(self.points, q)
+  check_radius_arg(r)
+  if self.points.n == 0 {
+    return 0
+  }
+  self.radius_search(q, r, metric, CountOnly).0
 }
 
 ///|

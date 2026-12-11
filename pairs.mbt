@@ -48,14 +48,3 @@ pub fn KdTree::pairs_within_with_stats(
   }
   (out, { nodes_visited, distance_evals, })
 }
-
-///|
-/// Number of points within distance `r` of `q` (boundary included).
-pub fn KdTree::count_within(
-  self : KdTree,
-  q : FixedArray[Double],
-  r : Double,
-  metric~ : Metric = Euclidean,
-) -> Int32 raise KdError {
-  self.within_radius(q, r, metric~).length()
-}

@@ -1,6 +1,7 @@
 import {
   "Quietcatalpa/kdtree",
   "moonbitlang/core/bench" @timing,
+  "moonbitlang/core/double",
   "moonbitlang/core/random",
 }
 

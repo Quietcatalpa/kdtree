@@ -223,7 +223,8 @@ inverted boxes and `leaf_size < 1`.
   power of two and converts the norm back to the original scale. k-NN ordering and bounds use the
   resulting rounded distances.
 * **Range queries** also report a whole subtree at once when its box lies entirely inside the
-  query region.
+  query region. `count_within` adds the size of each fully covered subtree directly and uses
+  traversal-stack space without building an array of matches.
 
 The table shows mean work over 200 L2 queries with 20,000 points, `k = 5` and `leaf_size = 16`.
 Each dimension starts from the ChaCha8 seed `kdtree-query-work-stats-20261211` and samples
@@ -308,6 +309,58 @@ Across both targets, the tree queried about 418× to 9,658× faster than the lib
 `brute_knn` in 2–3 dimensions and about 31× to 324× faster in 8 dimensions. The speedup drops
 as the search ball around the query intersects more node boxes in higher dimensions,
 so the tree prunes fewer subtrees.
+
+#### Radius count
+
+The same release commands also run a separate `count_within` benchmark on a 1,000 by 100
+integer grid with `leaf_size = 16` and the Euclidean metric. Point `i` is
+`[i % 1000, i / 1000]` using integer arithmetic before conversion to `Double`.
+The 64 query locations are `[(i * 37) % 1000, (i * 19) % 100]`. The dense radius
+is positive infinity and returns 100,000 matches per query. The sparse radius is zero
+and returns one. Every count is checked against the collected result length before timing.
+
+On Windows with an Intel Core i9-14900HX, Moon and moonrun
+`0.1.20261207 (454d7df)`, and Node.js v24.15.0, identical benchmark code was run against
+the original and current implementations. Tree construction is timed separately. After
+256 sparse warm-up batches and 5 dense warm-up batches, each sample divides the monotonic
+clock time for one batch by its 64 queries. The table shows the median of nine samples
+per version and scenario from runs launched consecutively for each backend.
+
+| Target | Scenario | Before (µs/query) | After (µs/query) | Change |
+|---|---|---:|---:|---:|
+| `wasm-gc` | dense | 7395.845312 | 0.117188 | 63,111× faster |
+| `wasm-gc` | sparse | 1.243750 | 1.162500 | 6.53% lower |
+| `js` | dense | 10100.084375 | 0.303125 | 33,320× faster |
+| `js` | sparse | 2.314062 | 2.239062 | 3.24% lower |
+
+The initial Wasm GC runs were separated by a session interruption. The sparse median
+went from 0.967187 to 1.189063 µs/query, an increase of 22.94%.
+The samples from both measurement rounds are included below.
+
+For the dense scenario, both implementations enter only the root and evaluate zero point
+distances. Each count goes from 100,000 output index writes to zero and from one sort
+call to zero. These are counts of operations in the corresponding code paths.
+
+<details>
+<summary>Raw batch samples (µs/query)</summary>
+
+```text
+target,scenario,version,9 samples in measurement order
+wasm-gc,dense,before,7395.8453125,7563.684375,7520.092187499999,7139.5515625,7511.390625,7518.771875,6954.2671875,6021.95625,6225.631249999999
+wasm-gc,dense,after,0.1265625,0.1171875,0.1875,0.125,0.109375,0.109375,0.109375,0.121875,0.109375
+wasm-gc,sparse,before,1.4390625000000001,1.2984375,1.24375,1.2359375,1.2312500000000002,1.2125000000000001,1.40625,1.2625,1.2249999999999999
+wasm-gc,sparse,after,1.2921875,1.3078125,1.165625,1.1453125000000002,1.284375,1.1625,1.1312499999999999,1.1515625,1.1484375
+js,dense,before,10100.084375000051,10119.687500000055,10816.235937500096,11304.689062500074,10680.2140625,9847.532812500049,9963.470312500021,9464.767187500001,9658.912500000042
+js,dense,after,0.3140625001378794,0.3203124999799911,0.3140624999105057,0.3031250000731234,0.2953125001567969,0.29218750000836735,0.296875000003638,0.3031249998457497,0.3171874998315616
+js,sparse,before,2.384375000019645,2.3562500000480213,2.2437500000478394,3.4218749999581632,2.314062499976899,2.262500000028922,2.310937499942156,2.2687499999847205,2.668749999997999
+js,sparse,after,2.4140625000654836,2.348437499904321,2.275000000054206,2.201562499976717,2.2140625001156877,2.209375000120417,2.1703125000840373,2.4156250001396984,2.239062499938882
+wasm-gc-initial,dense,before,4161.925,4221.5625,4171.8703125,4182.8453125,4234.740625,4174.5921875,4821.923437500001,4416.7296875,4261.20625
+wasm-gc-initial,dense,after,0.11875,0.11406250000000001,0.121875,0.1171875,0.1109375,0.1078125,0.10625,0.1265625,0.1625
+wasm-gc-initial,sparse,before,1.0421874999999998,0.9984374999999999,0.9453125,0.975,0.9671875,0.9671875,0.9609375000000001,0.98125,0.9625000000000001
+wasm-gc-initial,sparse,after,1.6265625,1.2453125,1.18125,1.3390625,1.1734375,1.2796874999999999,1.1890625000000001,1.1828125,1.1796875
+```
+
+</details>
 
 ## How it is verified
 
@@ -404,6 +457,8 @@ author's, and every result is checked by the tests above.
 * The distance-scale integer grids and search workload sampler are synthetic fixtures created
   for this project. [Grid fixture](testdata/golden/distance_scales.json),
   [workload sampler](examples/work_stats/main.mbt), [MIT](LICENSE).
+* The [radius-count benchmark grid](examples/bench/radius_count.mbt) is synthetic data created
+  for this project ([MIT](LICENSE)).
 * MoonBit core, `json`, `random` and `bench` — CLI JSON serialization and parsing, seeded
   sampling for randomized CLI comparisons and synthetic benchmark inputs, and monotonic timing
   for the benchmark (Apache-2.0).

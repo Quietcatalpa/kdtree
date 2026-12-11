@@ -24,10 +24,9 @@ test "radius and box queries equal brute force" {
       // integer radii on the grid hit the boundary exactly
       let r = if grid { (rng.next() * 3.0).floor() } else { rng.next() * 4.0 }
       for metric in metrics {
-        assert_eq(
-          tree.within_radius(q, r, metric~),
-          @kdtree.brute_radius(pts, q, r, metric~),
-        )
+        let expected = @kdtree.brute_radius(pts, q, r, metric~)
+        assert_eq(tree.within_radius(q, r, metric~), expected)
+        assert_eq(tree.count_within(q, r, metric~), expected.length())
         checked = checked + 1
       }
       let a = FixedArray::makei(dim, j => q[j] - rng.next() * 2.0)
@@ -54,12 +53,18 @@ test "range query edge cases" {
       #|[0]
     ),
   )
-  debug_inspect(
-    tree.within_radius([0.0, 0.0], 100.0),
-    content=(
-      #|[0, 1, 2, 3]
-    ),
-  )
+  let q : FixedArray[Double] = [0.0, 0.0]
+  let (all, all_stats) = tree.within_radius_with_stats(q, 100.0)
+  assert_eq(all, [0, 1, 2, 3])
+  assert_eq(all_stats.nodes_visited, 1)
+  assert_eq(all_stats.distance_evals, 0)
+  assert_eq(tree.count_within(q, 100.0), all.length())
+  let leaf = @kdtree.KdTree::new(pts, leaf_size=4)
+  let (some, some_stats) = leaf.within_radius_with_stats(q, 1.0)
+  assert_eq(some, [0, 1, 2])
+  assert_eq(some_stats.nodes_visited, 1)
+  assert_eq(some_stats.distance_evals, 4)
+  assert_eq(leaf.count_within(q, 1.0), some.length())
   debug_inspect(
     tree.within_box([0.0, 0.0], [0.0, 0.0]),
     content=(
@@ -80,4 +85,14 @@ test "range query edge cases" {
     _ => "other"
   }
   inspect(r, content="BadArgument")
+  for invalid in [-1.0, @double.not_a_number] {
+    assert_eq(
+      batch_error(() => ignore(tree.count_within([0.0], invalid))),
+      DimensionMismatch(expected=2, got=1),
+    )
+    assert_eq(
+      batch_error(() => ignore(tree.count_within(q, invalid))),
+      BadArgument("radius must be non-negative"),
+    )
+  }
 }
