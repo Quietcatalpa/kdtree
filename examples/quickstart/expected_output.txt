@@ -1,0 +1,5 @@
+3 nearest of 6 points (L1)
+rank  label    distance
+1     Library  1
+2     Depot    3
+3     Market   3

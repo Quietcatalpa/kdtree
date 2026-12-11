@@ -1,0 +1,1 @@
+--points examples/quickstart/points.csv --label label --query 2,1 --k 3 --metric l1

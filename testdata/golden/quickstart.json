@@ -1,0 +1,65 @@
+{
+  "scipy": "1.15.3",
+  "args": [
+    "--points",
+    "examples/quickstart/points.csv",
+    "--label",
+    "label",
+    "--query",
+    "2,1",
+    "--k",
+    "3",
+    "--metric",
+    "l1"
+  ],
+  "points": [
+    [
+      0.0,
+      0.0
+    ],
+    [
+      2.0,
+      2.0
+    ],
+    [
+      4.0,
+      2.0
+    ],
+    [
+      2.0,
+      4.0
+    ],
+    [
+      6.0,
+      1.0
+    ],
+    [
+      1.0,
+      5.0
+    ]
+  ],
+  "labels": [
+    "Depot",
+    "Library",
+    "Market",
+    "Park",
+    "Museum",
+    "School"
+  ],
+  "query": [
+    2.0,
+    1.0
+  ],
+  "k": 3,
+  "p": "1.0",
+  "indices": [
+    1,
+    0,
+    2
+  ],
+  "distances": [
+    1.0,
+    3.0,
+    3.0
+  ]
+}
