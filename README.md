@@ -611,8 +611,12 @@ wasm-gc-initial,sparse,after,1.6265625,1.2453125,1.18125,1.3390625,1.1734375,1.2
 
 Candidate regression tests compare k-NN against exhaustive search and both original traversal
 counts for capacities 32 and 33, oversized k, ties, distance overflow, and exclusive finite bounds
-across several leaf sizes. CLI CSV regression tests cover column order, duplicate column
-selection, quoted fields, diagnostic line numbers, and error precedence.
+across several leaf sizes. Branch and error-path tests in `coverage_test.mbt` exercise
+`empty_dim` validation, L2 scaling clamps, `Neighbor::compare_to`, invalid `leaf_size` / bounds /
+radii / box corners / `distance_to` indices, `with_stats` variants, max-heap tie-breaking, and
+periodic antipode / wrapped-box / `count_neighbors` edge cases. CLI CSV regression tests cover
+column order, duplicate column selection, quoted fields, diagnostic line numbers, and error
+precedence.
 
 Golden regeneration was verified with CPython 3.13.5, NumPy 2.2.6, and SciPy 1.15.3.
 Use the formatter bundled with Moon `0.1.20261207 (454d7df)`. From the repository root,
@@ -624,6 +628,14 @@ python -m pip install -r tools/requirements.txt   # only to regenerate golden da
 python tools/gen_golden.py
 moon fmt
 moon test --frozen
+```
+
+To collect line coverage locally for the core library package:
+
+```bash
+moon test --enable-coverage --frozen
+moon coverage report
+moon coverage analyze --frozen
 ```
 
 ## Not in scope
