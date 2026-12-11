@@ -20,7 +20,7 @@ fn Lcg::next(self : Lcg) -> Double {
 ///|
 /// `n` points on two noisy half-moons; label 0 for the upper moon, 1 for
 /// the lower one.
-fn moons(
+pub fn moons(
   n : Int32,
   noise : Double,
   seed : UInt64,

@@ -1,0 +1,9 @@
+import {
+  "Quietcatalpa/kdtree",
+  "Quietcatalpa/kdtree/examples/moons",
+  "moonbitlang/core/env",
+  "moonbitlang/core/random",
+  "moonbitlang/core/string",
+}
+
+pkgtype(kind: "executable")

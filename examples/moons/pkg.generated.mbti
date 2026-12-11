@@ -10,6 +10,8 @@ pub fn classify(@kdtree.KdTree, Array[Int32], FixedArray[Double], Int32) -> Int3
 
 pub fn evaluate(Int32) -> (Double, Array[Array[Int32]]) raise
 
+pub fn moons(Int32, Double, UInt64) -> (Array[Array[Double]], Array[Int32])
+
 // Errors
 
 // Types and methods

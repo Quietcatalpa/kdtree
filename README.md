@@ -174,6 +174,27 @@ k = 5: accuracy 0.98  confusion [99, 1] [3, 97]
 k = 15: accuracy 0.98  confusion [99, 1] [3, 97]
 ```
 
+#### DBSCAN clustering
+
+Density-based clustering separates non-convex shapes (such as interleaved half-moons) from
+background outliers without knowing the number of clusters in advance.
+[`examples/dbscan`](examples/dbscan) reuses [`examples/moons`](examples/moons) to generate
+300 seeded half-moon points, appends 20 deterministic ChaCha8 background points, builds a
+`KdTree`, and fetches every point's `eps`-neighborhood in one `tree.radius_many` call. Core
+points (`neighbors >= min_samples`) form clusters numbered in order of their first core-point
+index, border points take their smallest-index core neighbor's cluster, and remaining points
+are marked as noise (`-1`). DBSCAN lives solely in the example package while the core
+library remains focused on spatial indexing.
+
+```bash
+moon run --frozen examples/dbscan
+moon run --frozen examples/dbscan -- --eps 0.25 --min-samples 5 --csv
+```
+
+Run without `--csv` to print cluster sizes, noise count and core-point count; pass `--csv`
+to print `index,x,y,cluster` rows. Per-point labels are cross-checked against a deterministic
+SciPy `cKDTree` reference in `tools/golden_dbscan.py`.
+
 ## API at a glance
 
 | Call | Returns |
@@ -526,7 +547,9 @@ wasm-gc-initial,sparse,after,1.6265625,1.2453125,1.18125,1.3390625,1.1734375,1.2
   Twelve pair-count tests check scalar and cumulative results for all three metrics on integer
   grids, duplicates and continuous points, including cross-joins and self-joins. Six periodic
   tests check 2-D uniform and 3-D per-axis seam/corner fixtures across all three metrics for
-  unbounded and bounded k-NN, radius queries, pairs and neighbor counts.
+  unbounded and bounded k-NN, radius queries, pairs and neighbor counts. Seven DBSCAN example
+  tests in [`examples/dbscan`](examples/dbscan) compare per-point cluster and noise labels
+  against the deterministic SciPy `cKDTree` reference in `tools/golden_dbscan.py`.
 * **Exhaustive search** checks 2,700 k-NN, 900 radius and 300 box queries on random point sets,
   including integer grids and duplicate points, across all metrics and several leaf sizes.
   Batch tests also compare 2,592 k-NN and 864 radius results with single queries and exhaustive
@@ -636,6 +659,10 @@ author's, and every result is checked by the tests above.
   logarithmic expected time", *ACM Transactions on Mathematical Software* 3(3).
 * S. Maneewongvatana, D. M. Mount (1999), "It's okay to be skinny, if your friends are fat",
   4th CGC Workshop on Computational Geometry.
+* M. Ester, H.-P. Kriegel, J. Sander, X. Xu (1996), "A Density-Based Algorithm for Discovering
+  Clusters in Large Spatial Databases with Noise", *KDD-96* — DBSCAN algorithm used in
+  [`examples/dbscan`](examples/dbscan), with synthetic fixtures created for this project
+  ([MIT](LICENSE), [golden fixture](testdata/golden/dbscan.json)).
 
 ## License
 
