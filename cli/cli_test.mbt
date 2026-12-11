@@ -21,6 +21,27 @@ fn reader(path : String) -> String raise {
     "header.csv" => "lon,lat\r\n \n"
     "quoted.csv" =>
       "\r\n name , x , y \r\n \"A, \"\"North\"\"\" , \"2\" , 8 \r\n  \r\n B , 6 , 3 \r\n"
+    "torus.csv" =>
+      "label,x,y\na,0.25,0.25\nb,7.75,0.25\nc,4.0,4.0\nd,0.25,7.5\n"
+    "cities15.csv" =>
+      (
+        #|city,lon,lat
+        #|Beijing,116.40,39.90
+        #|Tianjin,117.20,39.13
+        #|Shijiazhuang,114.51,38.04
+        #|Jinan,117.00,36.65
+        #|Qingdao,120.38,36.07
+        #|Weihai,122.12,37.51
+        #|Yantai,121.45,37.46
+        #|Dalian,121.61,38.91
+        #|Shenyang,123.43,41.80
+        #|Taiyuan,112.55,37.87
+        #|Zhengzhou,113.62,34.75
+        #|Shanghai,121.47,31.23
+        #|Nanjing,118.80,32.06
+        #|Hangzhou,120.16,30.27
+        #|Wuhan,114.31,30.59
+      )
     "bad_points.csv" => "x,y\r\n1,2\r\n \r\n3,west\r\n"
     "bad_queries.csv" => "\r\n1,2\r\n \r\n3,west\r\n"
     "mixed_points.csv" => "x,y\r\n1,inf\r\n \r\n3,west\r\n"
@@ -127,6 +148,7 @@ test "errors are reported, not thrown" {
       #|error: unexpected argument "--query"
       #|usage: kdtree --points FILE [--cols x,y] [--label NAME]
       #|              [--metric l1|l2|linf] [--leaf-size N] [--json]
+      #|              [--boxsize L[,L...]]
       #|              ((--query X,Y | --queries FILE) [--k K | --radius R]
       #|               | --box LO,LO:HI,HI | --pairs R)
       #|
@@ -134,6 +156,7 @@ test "errors are reported, not thrown" {
       #|(default: every column except --label).
       #|--queries reads a CSV without a header, one query per row, in coordinate
       #|column order.
+      #|--boxsize enables periodic distances with one length or one per column.
       #|--json prints one JSON object with results and search statistics.
     ),
   )
@@ -375,4 +398,96 @@ test "non-finite inline coordinates get coordinate errors" {
       "error: --box: coordinates must be finite",
     )
   }
+}
+
+///|
+test "boxsize supports periodic nearest, radius, seam box, pairs and errors" {
+  inspect(
+    run([
+      "--points", "torus.csv", "--label", "label", "--boxsize", "8", "--query", "7.875,0.25",
+      "--k", "2", "--metric", "l1",
+    ]),
+    content=(
+      #|2 nearest of 4 points (L1)
+      #|rank  label  distance
+      #|1     b      0.125
+      #|2     a      0.375
+      #|
+    ),
+  )
+  inspect(
+    run([
+      "--points", "torus.csv", "--label", "label", "--boxsize", "8,8", "--query",
+      "-0.25,0.25", "--radius", "0.5",
+    ]),
+    content=(
+      #|2 of 4 points within 0.5 (L2)
+      #|a      0.5
+      #|b      0
+      #|
+    ),
+  )
+  inspect(
+    run([
+      "--points", "torus.csv", "--label", "label", "--boxsize", "8", "--box", "7.5,7.0:0.5,0.5",
+    ]),
+    content=(
+      #|3 of 4 points inside the box
+      #|a
+      #|b
+      #|d
+      #|
+    ),
+  )
+  inspect(
+    run([
+      "--points", "torus.csv", "--label", "label", "--boxsize", "8", "--pairs", "0.5",
+      "--metric", "linf",
+    ]),
+    content=(
+      #|1 pairs within 0.5 (Linf) among 4 points
+      #|a	b	0.5
+      #|
+    ),
+  )
+  inspect(
+    run([
+      "--points", "cities15.csv", "--label", "city", "--boxsize", "360,180", "--query",
+      "481.5,37.5", "--k", "3", "--metric", "l1",
+    ]),
+    content=(
+      #|3 nearest of 15 points (L1)
+      #|rank  label         distance
+      #|1     Yantai        0.09
+      #|2     Weihai        0.63
+      #|3     Dalian        1.52
+      #|
+    ),
+  )
+  assert_eq(
+    run([
+      "--points", "torus.csv", "--label", "label", "--boxsize", "0", "--query", "0,0",
+    ]),
+    "error: boxsize must be positive and finite",
+  )
+  assert_eq(
+    run([
+      "--points", "torus.csv", "--label", "label", "--boxsize", "8,8,8", "--query",
+      "0,0",
+    ]),
+    "error: --boxsize needs one length or 2 lengths",
+  )
+  assert_eq(
+    run([
+      "--points", "torus.csv", "--label", "label", "--boxsize", "7.5", "--query",
+      "0,0",
+    ]),
+    "error: point 1, dimension 0 must be in [0, 7.5)",
+  )
+  assert_eq(
+    run([
+      "--points", "torus.csv", "--label", "label", "--boxsize", "8", "--box", "8,0:1,1",
+    ]),
+    "error: box dimension 0 needs lo in [0, 8) and hi in [0, 8]",
+  )
 }

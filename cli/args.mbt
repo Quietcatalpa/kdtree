@@ -25,6 +25,7 @@ priv struct Command {
   label : String?
   metric : @kdtree.Metric
   leaf_size : String?
+  boxsize : String?
   format : OutputFormat
   request : SearchRequest
 }
@@ -121,6 +122,7 @@ fn parse_args(argv : Array[String]) -> Command? raise CliError {
     label: opts.get("label"),
     metric,
     leaf_size: opts.get("leaf-size"),
+    boxsize: opts.get("boxsize"),
     format,
     request,
   })

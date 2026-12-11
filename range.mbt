@@ -10,26 +10,6 @@ priv enum RadiusOutput {
 }
 
 ///|
-/// Distance from `q` to the farthest corner of a node's box.
-fn KdTree::box_far_distance(
-  self : KdTree,
-  id : Int32,
-  q : FixedArray[Double],
-  metric : Metric,
-) -> Double {
-  let nd = self.nodes[id]
-  metric.distance_by(self.points.dim, j => {
-    let a = (q[j] - nd.lo[j]).abs()
-    let b = (q[j] - nd.hi[j]).abs()
-    if a > b {
-      a
-    } else {
-      b
-    }
-  })
-}
-
-///|
 fn KdTree::collect_all(self : KdTree, id : Int32, out : Array[Int32]) -> Unit {
   let nd = self.nodes[id]
   for p in nd.start..<nd.end {
@@ -45,18 +25,33 @@ fn KdTree::radius_search(
   metric : Metric,
   output : RadiusOutput,
 ) -> (Int32, Int32, Int32) {
+  match self.periodic {
+    Some(periodic) =>
+      self.radius_search_with(periodic.wrap(q), r, metric, output, periodic)
+    None => self.radius_search_with(q, r, metric, output, Cartesian)
+  }
+}
+
+///|
+fn[G : Geometry] KdTree::radius_search_with(
+  self : KdTree,
+  q : FixedArray[Double],
+  r : Double,
+  metric : Metric,
+  output : RadiusOutput,
+  geometry : G,
+) -> (Int32, Int32, Int32) {
   let stack = [0]
   let mut count = 0
   let mut nodes_visited = 0
   let mut distance_evals = 0
   while stack.pop() is Some(id) {
-    if self.box_distance(id, q, metric) > r {
+    let nd = self.nodes[id]
+    if nd.min_distance(q, q, metric, geometry) > r {
       continue
     }
     nodes_visited += 1
-    let nd = self.nodes[id]
-    if self.box_far_distance(id, q, metric) <= r {
-      // every corner is within reach, so every point is
+    if nd.max_distance(q, q, metric, geometry) <= r {
       match output {
         CollectIndices(out) => self.collect_all(id, out)
         CountOnly => count += nd.end - nd.start
@@ -67,7 +62,7 @@ fn KdTree::radius_search(
       for p in nd.start..<nd.end {
         let i = self.index[p]
         distance_evals += 1
-        if self.points.distance_to(i, q, metric) <= r {
+        if geometry.point_distance(self.points, i, q, metric) <= r {
           match output {
             CollectIndices(out) => out.push(i)
             CountOnly => count += 1
@@ -154,23 +149,23 @@ pub fn KdTree::radius_many(
 }
 
 ///|
-fn KdTree::box_search(
+fn[G : Geometry] KdTree::box_search(
   self : KdTree,
   lo : FixedArray[Double],
   hi : FixedArray[Double],
   out : Array[Int32],
   stats : SearchStats,
+  geometry : G,
 ) -> Unit {
   let stack = [0]
   visit~: while stack.pop() is Some(id) {
     let nd = self.nodes[id]
     let mut inside = true
     for j in 0..<self.points.dim {
-      if nd.hi[j] < lo[j] || nd.lo[j] > hi[j] {
-        continue visit~
-      }
-      if nd.lo[j] < lo[j] || nd.hi[j] > hi[j] {
-        inside = false
+      match geometry.coverage(nd.lo[j], nd.hi[j], lo[j], hi[j]) {
+        Outside => continue visit~
+        Partial => inside = false
+        Inside => ()
       }
     }
     stats.nodes_visited += 1
@@ -184,7 +179,7 @@ fn KdTree::box_search(
         let mut ok = true
         for j in 0..<self.points.dim {
           let v = self.points.at(i, j)
-          if v < lo[j] || v > hi[j] {
+          if geometry.coverage(v, v, lo[j], hi[j]) is Outside {
             ok = false
             break
           }
@@ -202,7 +197,8 @@ fn KdTree::box_search(
 
 ///|
 /// Indices of all points with `lo[j] <= x[j] <= hi[j]` in every dimension,
-/// in ascending order.
+/// in ascending order. On a periodic axis, `lo > hi` crosses the seam.
+/// Periodic corners need `0 <= lo < L` and `0 <= hi <= L`.
 pub fn KdTree::within_box(
   self : KdTree,
   lo : FixedArray[Double],
@@ -218,11 +214,23 @@ pub fn KdTree::within_box_with_stats(
   lo : FixedArray[Double],
   hi : FixedArray[Double],
 ) -> (Array[Int32], SearchStats) raise KdError {
-  check_box_args(self.points, lo, hi)
   let out : Array[Int32] = []
   let stats : SearchStats = { nodes_visited: 0, distance_evals: 0, }
-  if self.points.n > 0 {
-    self.box_search(lo, hi, out, stats)
+  match self.periodic {
+    Some(periodic) => {
+      check_query(self.points, lo)
+      check_query(self.points, hi)
+      periodic.check_box(lo, hi)
+      if self.points.n > 0 {
+        self.box_search(lo, hi, out, stats, periodic)
+      }
+    }
+    None => {
+      check_box_args(self.points, lo, hi)
+      if self.points.n > 0 {
+        self.box_search(lo, hi, out, stats, Cartesian)
+      }
+    }
   }
   out.sort()
   (out, stats)

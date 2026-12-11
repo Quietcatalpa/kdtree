@@ -26,6 +26,7 @@ pub struct KdTree {
   leaf_size : Int32
   priv index : FixedArray[Int32]
   priv nodes : Array[Node]
+  priv periodic : Periodic?
 }
 
 ///|
@@ -142,19 +143,25 @@ fn KdTree::build(self : KdTree) -> Unit {
 
 ///|
 /// Builds the tree. `leaf_size` (default 16, as in SciPy) trades build time
-/// against query time.
+/// against query time. Set `boxsize` to enable periodic distances.
 pub fn KdTree::new(
   points : Points,
   leaf_size~ : Int32 = 16,
+  boxsize? : BoxSize,
 ) -> KdTree raise KdError {
   if leaf_size < 1 {
     raise BadArgument("leaf_size must be at least 1")
+  }
+  let periodic = match boxsize {
+    Some(size) => Some(Periodic::new(points, size))
+    None => None
   }
   let t : KdTree = {
     points,
     leaf_size,
     index: FixedArray::makei(points.n, i => i),
     nodes: [],
+    periodic,
   }
   if points.n > 0 {
     t.build()
@@ -190,26 +197,6 @@ pub fn KdTree::depth(self : KdTree) -> Int32 {
 }
 
 ///|
-/// Distance from `q` to the nearest point of a node's box.
-fn KdTree::box_distance(
-  self : KdTree,
-  id : Int32,
-  q : FixedArray[Double],
-  metric : Metric,
-) -> Double {
-  let nd = self.nodes[id]
-  metric.distance_by(self.points.dim, j => {
-    if q[j] < nd.lo[j] {
-      nd.lo[j] - q[j]
-    } else if q[j] > nd.hi[j] {
-      q[j] - nd.hi[j]
-    } else {
-      0.0
-    }
-  })
-}
-
-///|
 /// A neighbour found by a query: its index in the input and its distance.
 #derive(Debug, Eq)
 pub struct Neighbor {
@@ -229,13 +216,14 @@ pub fn Neighbor::compare_to(self : Neighbor, other : Neighbor) -> Int32 {
 }
 
 ///|
-fn KdTree::knn_search(
+fn[G : Geometry] KdTree::knn_search(
   self : KdTree,
   q : FixedArray[Double],
   metric : Metric,
   bound : Double,
   best : Best,
   stats : SearchStats,
+  geometry : G,
 ) -> Unit {
   // Always enter the root. Recheck each pending child against the current
   // best candidates, which may have improved while visiting its sibling.
@@ -254,14 +242,14 @@ fn KdTree::knn_search(
       for p in nd.start..<nd.end {
         let i = self.index[p]
         stats.distance_evals = stats.distance_evals + 1
-        let d = self.points.distance_to(i, q, metric)
+        let d = geometry.point_distance(self.points, i, q, metric)
         if (!bounded || d < bound) && best.accepts(d, i) {
           best.insert(d, i)
         }
       }
     } else {
-      let dl = self.box_distance(nd.left, q, metric)
-      let dr = self.box_distance(nd.right, q, metric)
+      let dl = self.nodes[nd.left].min_distance(q, q, metric, geometry)
+      let dr = self.nodes[nd.right].min_distance(q, q, metric, geometry)
       if dl <= dr {
         stack.push((nd.right, dr))
         stack.push((nd.left, dl))
@@ -326,7 +314,18 @@ pub fn KdTree::knn_with_stats(
   check_knn_args(k, upper_bound)
   let best = Best::new(k, self.points.n)
   if self.points.n > 0 {
-    self.knn_search(q, metric, upper_bound, best, stats)
+    match self.periodic {
+      Some(periodic) =>
+        self.knn_search(
+          periodic.wrap(q),
+          metric,
+          upper_bound,
+          best,
+          stats,
+          periodic,
+        )
+      None => self.knn_search(q, metric, upper_bound, best, stats, Cartesian)
+    }
   }
   (best.into_neighbors(), stats)
 }

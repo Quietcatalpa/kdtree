@@ -112,8 +112,8 @@ Beijing       0
 
 Choose one of `--query`, `--queries`, `--box` or `--pairs`. The two point-query modes accept
 either `--k` or `--radius`. A points CSV with only a header uses the selected column names and
-dimensions and returns empty results. `--leaf-size N` tunes the tree. Run with `--help` for
-the full usage.
+dimensions and returns empty results. `--leaf-size N` tunes the tree, and `--boxsize L[,L...]`
+enables periodic boundary conditions. Run with `--help` for the full usage.
 
 #### JSON output
 
@@ -178,16 +178,18 @@ k = 15: accuracy 0.98  confusion [99, 1] [3, 97]
 
 | Call | Returns |
 |---|---|
-| `Points::from_rows(rows)` | validated point set with equal row lengths and finite coordinates, or a zero-dimensional point set for `[]` |
-| `KdTree::new(points, leaf_size=16)` | the tree, with zero nodes for an empty point set |
+| `Points::from_rows(rows, empty_dim=0)` | validated point set with equal row lengths and finite coordinates, or a zero-dimensional (or `empty_dim`-dimensional) point set for `[]` |
+| `KdTree::new(points, leaf_size=16, boxsize?)` | the tree, with zero nodes for an empty point set; optional `boxsize` enables periodic boundaries |
+| `BoxSize::{Uniform(L), PerAxis(lengths)}` | uniform or per-axis positive finite period lengths for `[0, L)` coordinates |
 | `tree.node_count()`, `tree.depth()` | total nodes and deepest leaf level (0 for an empty tree) |
+| `tree.distance_to(index, q, metric=Euclidean)` | distance from stored point `index` to `q` in the tree's Cartesian or periodic geometry |
 | `tree.knn(q, k, metric=Euclidean, upper_bound=inf)` | up to `k` `Neighbor { index, distance }`, ordered by returned distance then index. A finite bound requires `distance < upper_bound`. The default infinite bound includes overflowing distances. Requires `k >= 1` |
 | `tree.knn_many(queries, k, metric=Euclidean, upper_bound=inf)` | an array of `knn` results in query order |
 | `tree.knn_with_stats(q, k, ...)` | the same plus `SearchStats { nodes_visited, distance_evals }` |
 | `tree.within_radius(q, r, metric=Euclidean)` | indices with distance `<= r`, ascending. At `r = 0`, returns exact coordinate matches |
 | `tree.within_radius_with_stats(q, r, ...)` | the same indices plus `SearchStats` |
 | `tree.radius_many(queries, r, metric=Euclidean)` | an array of `within_radius` results in query order |
-| `tree.within_box(lo, hi)` | indices inside the closed box, ascending |
+| `tree.within_box(lo, hi)` | indices inside the closed box, ascending; on periodic axes, `lo > hi` wraps across the seam |
 | `tree.within_box_with_stats(lo, hi)` | the same indices plus `SearchStats` with `distance_evals = 0` |
 | `tree.pairs_within(r, metric=Euclidean)` | all `(i, j)`, `i < j`, with distance `<= r`, sorted |
 | `tree.pairs_within_with_stats(r, ...)` | the same pairs plus `PairSearchStats` with 64-bit `nodes_visited` and `distance_evals` totals |
@@ -211,7 +213,46 @@ duplicates. Coordinates `-0.0` and `0.0` compare equal.
 `KdError::NotFinite` reports NaN or either infinity in a point row, query point or box corner.
 `KdError::DimensionMismatch` reports a row, query or nonempty tree dimension mismatch.
 `KdError::BadArgument` covers `k < 1`, nonpositive or NaN upper bounds, negative or NaN radii,
-inverted boxes and `leaf_size < 1`.
+inverted boxes (Cartesian), non-positive or non-finite `boxsize`, out-of-range periodic points
+or box corners, mismatched `boxsize` in `count_neighbors`, out-of-range point indices, and
+`leaf_size < 1`.
+
+### Periodic boundaries
+
+Pass `boxsize=BoxSize::Uniform(L)` or `boxsize=BoxSize::PerAxis(lengths)` to `KdTree::new` to
+search on a flat torus, matching SciPy's `cKDTree(data, boxsize=...)`. All input points must
+lie in `[0, L)` in each dimension. Query points may lie outside `[0, L)` and are wrapped
+into `[0, L)` before measuring distances across seams. For `within_box`, corners satisfy
+`0 <= lo < L` and `0 <= hi <= L`, and `lo[j] > hi[j]` selects the wrapped interval
+`[lo[j], L) ∪ [0, hi[j]]`.
+
+```moonbit
+let pts = @kdtree.Points::from_rows([[0.25, 0.25], [7.75, 0.25], [4.0, 4.0]])
+let tree = @kdtree.KdTree::new(pts, boxsize=@kdtree.BoxSize::Uniform(8.0))
+for nb in tree.knn([7.875, 0.25], 2, metric=@kdtree.Metric::Manhattan) {
+  println("index \{nb.index}  distance \{nb.distance}")
+}
+```
+
+```text
+index 1  distance 0.125
+index 0  distance 0.375
+```
+
+`tree.within_box([7.5, 0.0], [0.5, 1.0])` returns `[0, 1]`. On the command line, `--boxsize`
+takes one length or one per coordinate column and wraps queries automatically:
+
+```bash
+moon run --frozen cmd/main -- --points examples/cities.csv --label city --boxsize 360,180 --query 481.5,37.5 --k 3 --metric l1
+```
+
+```text
+3 nearest of 15 points (L1)
+rank  label         distance
+1     Yantai        0.09
+2     Weihai        0.63
+3     Dalian        1.52
+```
 
 ### Count nearby pairs
 
@@ -259,6 +300,10 @@ Cumulative counts at [0, 3, 4, 5]: [2, 3, 4, 6]
   where `B` is the number of node pairs visited and `P` the number of point pairs tested.
   With weak pruning, `P` can reach the product of the point counts. Unsorted radii add a sort
   that takes `O(m log m)` time.
+* **Periodic boundaries.** When `boxsize` is supplied, query points are wrapped modulo each
+  period into `[0, L)`, while traversal specializes to circular bounding-box gaps (`min_gap`
+  and `max_gap`) so subtrees are pruned or accepted across periodic seams. Non-periodic trees
+  specialize to the Cartesian path with zero period checks inside the search loops.
 
 The table shows mean work over 200 L2 queries with 20,000 points, `k = 5` and `leaf_size = 16`.
 Each dimension starts from the ChaCha8 seed `kdtree-query-work-stats-20261211` and samples
@@ -460,7 +505,7 @@ wasm-gc-initial,sparse,after,1.6265625,1.2453125,1.18125,1.3390625,1.1734375,1.2
 
 ## How it is verified
 
-* **SciPy 1.15.3 `cKDTree`** provides 559 golden tests generated by `tools/gen_golden.py` as JSON
+* **SciPy 1.15.3 `cKDTree`** provides 565 golden tests generated by `tools/gen_golden.py` as JSON
   and MoonBit literals. The 456 tests on uniform, Gaussian, clustered and collinear data include
   single and batch k-NN and radius queries, a finite k-NN upper bound, and `query_pairs`.
   Ten more tests cover a seeded integer grid with duplicates at leaf sizes 1, 4 and 32, including
@@ -479,7 +524,9 @@ wasm-gc-initial,sparse,after,1.6265625,1.2453125,1.18125,1.3390625,1.1734375,1.2
   the coordinates, bounds and distances by powers of two, then order distances that overflow
   to `inf` by index. All twelve tests require exact indices, order and returned distances.
   Twelve pair-count tests check scalar and cumulative results for all three metrics on integer
-  grids, duplicates and continuous points, including cross-joins and self-joins.
+  grids, duplicates and continuous points, including cross-joins and self-joins. Six periodic
+  tests check 2-D uniform and 3-D per-axis seam/corner fixtures across all three metrics for
+  unbounded and bounded k-NN, radius queries, pairs and neighbor counts.
 * **Exhaustive search** checks 2,700 k-NN, 900 radius and 300 box queries on random point sets,
   including integer grids and duplicate points, across all metrics and several leaf sizes.
   Batch tests also compare 2,592 k-NN and 864 radius results with single queries and exhaustive
@@ -495,12 +542,15 @@ wasm-gc-initial,sparse,after,1.6265625,1.2453125,1.18125,1.3390625,1.1734375,1.2
   compares parsed indices, order and distances exactly against the `brute_*` routines.
   Pair-count tests sum `brute_radius` results on seeded continuous and grid data for both
   cross-joins and self-joins, with additional checks for extreme magnitudes and 64-bit counts.
+  Periodic tests compare k-NN, radius, seam-crossing boxes, pairs, `distance_to` and neighbor
+  counts against an exhaustive toroidal search across random 1-D to 4-D uniform and per-axis
+  tori, plus validation, wrapping and pruning checks.
 * **Tree layout and depth** tests compare every node and the point permutation with the former
   recursive builder on 60 seeded cases at four leaf sizes, plus two cases that exercise the
   sliding fallback. Stress tests build and query separate sets of 100,000 collinear points and
   100,000 coincident points, and traverse a tree with 1,000 levels.
 
-`moon test --frozen` reports 625 passing tests. Candidate regression tests compare k-NN
+`moon test --frozen` reports 637 passing tests. Candidate regression tests compare k-NN
 against exhaustive search and both original traversal counts for capacities 32 and 33,
 oversized k, ties, distance overflow and exclusive finite bounds across several leaf sizes.
 CLI CSV regression tests cover column order,
@@ -522,7 +572,7 @@ moon test --frozen
 
 * Approximate nearest-neighbour search (see `yiwnagmolu/moonhnsw`)
 * Inserting or deleting points after construction (rebuild the tree instead)
-* Metrics other than Minkowski p = 1, 2, ∞; periodic boundaries
+* Metrics other than Minkowski p = 1, 2, ∞
 * GPU or SIMD acceleration
 
 ## Known limitations
@@ -542,7 +592,8 @@ moon test --frozen
 ## Development notes
 
 The root package keeps point storage in `points.mbt`, distance calculations in `metric.mbt`,
-query argument checks in `validation.mbt`, k-NN candidates in `knn_candidates.mbt`, and the
+query argument checks in `validation.mbt`, k-NN candidates in `knn_candidates.mbt`, periodic
+boundary handling in `periodic.mbt`, geometry dispatch in `geometry.mbt`, and the
 dual-tree pair count in `count_neighbors.mbt`.
 The exhaustive queries in `brute.mbt` share
 argument checks with the tree and scan each point independently of tree traversal.
@@ -554,7 +605,8 @@ author's, and every result is checked by the tests above.
 ## References
 
 * SciPy 1.15.3, `scipy.spatial.cKDTree` — reference for the golden tests, including
-  `query_ball_point` on scaled coordinates for rectangular queries (BSD-3-Clause).
+  `query_ball_point` on scaled coordinates for rectangular queries and `boxsize` for periodic
+  boundary conditions (BSD-3-Clause).
 * The dual-tree pair count follows the box-pruning approach documented for
   [SciPy 1.15.3 `cKDTree.count_neighbors`](https://docs.scipy.org/doc/scipy-1.15.3/reference/generated/scipy.spatial.cKDTree.count_neighbors.html)
   ([BSD-3-Clause](https://github.com/scipy/scipy/blob/v1.15.3/LICENSE.txt)). The implementation

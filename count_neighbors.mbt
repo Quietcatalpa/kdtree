@@ -41,31 +41,7 @@ fn RadiusCounts::add(
 }
 
 ///|
-fn Node::min_distance_to(self : Node, other : Node, metric : Metric) -> Double {
-  metric.distance_by(self.lo.length(), j => {
-    // The intervals overlap unless one ends before the other starts.
-    if self.hi[j] < other.lo[j] {
-      other.lo[j] - self.hi[j]
-    } else if other.hi[j] < self.lo[j] {
-      self.lo[j] - other.hi[j]
-    } else {
-      0.0
-    }
-  })
-}
-
-///|
-fn Node::max_distance_to(self : Node, other : Node, metric : Metric) -> Double {
-  metric.distance_by(self.lo.length(), j => {
-    Double::max(
-      (self.lo[j] - other.hi[j]).abs(),
-      (self.hi[j] - other.lo[j]).abs(),
-    )
-  })
-}
-
-///|
-fn KdTree::count_leaf_pairs(
+fn[G : Geometry] KdTree::count_leaf_pairs(
   self : KdTree,
   other : KdTree,
   a : Node,
@@ -74,13 +50,14 @@ fn KdTree::count_leaf_pairs(
   counts : RadiusCounts,
   start : Int32,
   end : Int32,
+  geometry : G,
 ) -> Unit {
   for p in a.start..<a.end {
     let i = self.index[p]
     for q in b.start..<b.end {
       let j = other.index[q]
       let distance = metric.distance_by(self.points.dim, d => {
-        self.points.at(i, d) - other.points.at(j, d)
+        geometry.delta(d, self.points.at(i, d), other.points.at(j, d))
       })
       let first = counts.first_at_least(start, end, distance)
       counts.add(first, end, 1L)
@@ -89,11 +66,12 @@ fn KdTree::count_leaf_pairs(
 }
 
 ///|
-fn KdTree::count_sorted_radii(
+fn[G : Geometry] KdTree::count_sorted_radii(
   self : KdTree,
   other : KdTree,
   radii : Array[Double],
   metric : Metric,
+  geometry : G,
 ) -> Array[Int64] {
   let counts = { radii, deltas: Array::make(radii.length(), 0L), }
   // Each job holds a node pair and the range of radii still undecided for it.
@@ -101,11 +79,19 @@ fn KdTree::count_sorted_radii(
   while stack.pop() is Some((left, right, start, end)) {
     let a = self.nodes[left]
     let b = other.nodes[right]
-    let first = counts.first_at_least(start, end, a.min_distance_to(b, metric))
+    let first = counts.first_at_least(
+      start,
+      end,
+      a.min_distance(b.lo, b.hi, metric, geometry),
+    )
     if first == end {
       continue
     }
-    let full = counts.first_at_least(first, end, a.max_distance_to(b, metric))
+    let full = counts.first_at_least(
+      first,
+      end,
+      a.max_distance(b.lo, b.hi, metric, geometry),
+    )
     let a_size = a.end - a.start
     let b_size = b.end - b.start
     counts.add(full, end, a_size.to_int64() * b_size.to_int64())
@@ -120,7 +106,7 @@ fn KdTree::count_sorted_radii(
       stack.push((left, b.right, first, full))
       stack.push((left, b.left, first, full))
     } else {
-      self.count_leaf_pairs(other, a, b, metric, counts, first, full)
+      self.count_leaf_pairs(other, a, b, metric, counts, first, full, geometry)
     }
   }
   for i in 1..<counts.deltas.length() {
@@ -145,7 +131,8 @@ pub fn KdTree::count_neighbors(
 ///|
 /// Counts pairs at every radius in one traversal and returns the cumulative
 /// counts in input order. Accepts zero, repeated radii and positive infinity.
-/// Either tree can be empty. Nonempty trees must have the same dimension.
+/// Either tree can be empty. Nonempty trees must have the same dimension
+/// and the same periods when using periodic boundaries.
 pub fn KdTree::count_neighbors_many(
   self : KdTree,
   other : KdTree,
@@ -165,15 +152,38 @@ pub fn KdTree::count_neighbors_many(
   if self.points.dim != other.points.dim {
     raise DimensionMismatch(expected=self.points.dim, got=other.points.dim)
   }
+  match (self.periodic, other.periodic) {
+    (None, None) => self.count_radii(other, radii, metric, sorted, Cartesian)
+    (Some(a), Some(b)) if a.lengths == b.lengths =>
+      self.count_radii(other, radii, metric, sorted, a)
+    _ =>
+      raise BadArgument("trees must use matching boxsize for count_neighbors")
+  }
+}
+
+///|
+fn[G : Geometry] KdTree::count_radii(
+  self : KdTree,
+  other : KdTree,
+  radii : Array[Double],
+  metric : Metric,
+  sorted : Bool,
+  geometry : G,
+) -> Array[Int64] {
   if radii.is_empty() {
     return []
   }
   if sorted {
-    return self.count_sorted_radii(other, radii, metric)
+    return self.count_sorted_radii(other, radii, metric, geometry)
   }
   let order = Array::makei(radii.length(), i => i)
   order.sort_by_key(i => radii[i])
-  let counts = self.count_sorted_radii(other, order.map(i => radii[i]), metric)
+  let counts = self.count_sorted_radii(
+    other,
+    order.map(i => radii[i]),
+    metric,
+    geometry,
+  )
   let out = Array::make(radii.length(), 0L)
   for i, original in order {
     out[original] = counts[i]

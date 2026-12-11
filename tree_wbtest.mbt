@@ -75,6 +75,7 @@ fn assert_same_build(points : Points, leaf_size : Int32) -> Unit raise Error {
     leaf_size,
     index: FixedArray::makei(points.n, i => i),
     nodes: [],
+    periodic: None,
   }
   if points.n > 0 {
     ignore(want.build_recursive_reference(0, points.n))

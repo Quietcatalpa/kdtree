@@ -368,3 +368,94 @@ test "JSON results equal exhaustive search across metrics and leaf sizes" {
     }
   }
 }
+
+///|
+test "JSON boxsize supports periodic nearest, radius, box and pairs" {
+  let points = "label,x,y\na,0.25,0.25\nb,7.75,0.25\nc,4,4"
+  let nearest = run_json(points, [
+    "--label", "label", "--boxsize", "8", "--query", "7.875,0.25", "--k", "2", "--metric",
+    "l1",
+  ])
+  let want_nearest : Json = {
+    "mode": "nearest",
+    "columns": ["x", "y"],
+    "point_count": 3,
+    "metric": "l1",
+    "k": 2,
+    "queries": [
+      {
+        "query": [7.875, 0.25],
+        "neighbors": [
+          { "index": 1, "label": "b", "distance": 0.125 },
+          { "index": 0, "label": "a", "distance": 0.375 },
+        ],
+        "stats": { "nodes_visited": 1, "distance_evals": 3 },
+      },
+    ],
+  }
+  assert_eq(nearest, want_nearest)
+
+  let radius = run_json(points, [
+    "--label", "label", "--boxsize", "8", "--query", "-0.25,0.25", "--radius", "0.5",
+  ])
+  let want_radius : Json = {
+    "mode": "radius",
+    "columns": ["x", "y"],
+    "point_count": 3,
+    "metric": "l2",
+    "radius": 0.5,
+    "queries": [
+      {
+        "query": [-0.25, 0.25],
+        "neighbors": [
+          { "index": 0, "label": "a", "distance": 0.5 },
+          { "index": 1, "label": "b", "distance": 0 },
+        ],
+        "stats": { "nodes_visited": 1, "distance_evals": 3 },
+      },
+    ],
+  }
+  assert_eq(radius, want_radius)
+
+  let box = run_json(points, [
+    "--label", "label", "--boxsize", "8", "--box", "7.5,0:0.5,1",
+  ])
+  let want_box : Json = {
+    "mode": "box",
+    "columns": ["x", "y"],
+    "point_count": 3,
+    "lo": [7.5, 0],
+    "hi": [0.5, 1],
+    "neighbors": [{ "index": 0, "label": "a" }, { "index": 1, "label": "b" }],
+    "stats": { "nodes_visited": 1, "distance_evals": 0 },
+  }
+  assert_eq(box, want_box)
+
+  let pairs = run_json(points, [
+    "--label", "label", "--boxsize", "8", "--pairs", "0.5", "--metric", "linf",
+  ])
+  let want_pairs : Json = {
+    "mode": "pairs",
+    "columns": ["x", "y"],
+    "point_count": 3,
+    "metric": "linf",
+    "radius": 0.5,
+    "pairs": [{ "indices": [0, 1], "labels": ["a", "b"], "distance": 0.5 }],
+    "stats": { "nodes_visited": 3, "distance_evals": 9 },
+  }
+  assert_eq(pairs, want_pairs)
+
+  let empty_box = run_json("label,x,y\n", [
+    "--label", "label", "--boxsize", "8", "--box", "7.5,0:0.5,1",
+  ])
+  let want_empty : Json = {
+    "mode": "box",
+    "columns": ["x", "y"],
+    "point_count": 0,
+    "lo": [7.5, 0],
+    "hi": [0.5, 1],
+    "neighbors": [],
+    "stats": { "nodes_visited": 0, "distance_evals": 0 },
+  }
+  assert_eq(empty_box, want_empty)
+}

@@ -9,6 +9,7 @@ from golden_numeric import (
     write_traversal_goldens,
 )
 from golden_regular import write_regular_goldens
+from golden_periodic import write_periodic_goldens
 
 
 def main():
@@ -21,6 +22,7 @@ def main():
         + write_cli_goldens()
         + write_quickstart_golden()
         + write_count_neighbors_goldens()
+        + write_periodic_goldens()
     )
     print(f"{total} golden tests total")
 

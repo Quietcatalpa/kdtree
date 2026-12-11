@@ -8,9 +8,16 @@ pub struct Points {
 
 ///|
 /// Builds a point set from rows of equal length with finite coordinates.
-pub fn Points::from_rows(rows : Array[Array[Double]]) -> Points raise KdError {
+/// `empty_dim` supplies the dimension when there are no rows.
+pub fn Points::from_rows(
+  rows : Array[Array[Double]],
+  empty_dim~ : Int32 = 0,
+) -> Points raise KdError {
   let n = rows.length()
-  let dim = if n == 0 { 0 } else { rows[0].length() }
+  let dim = if n == 0 { empty_dim } else { rows[0].length() }
+  if dim < 0 {
+    raise BadArgument("empty_dim must be non-negative")
+  }
   let coords = FixedArray::make(n * dim, 0.0)
   for i in 0..<n {
     if rows[i].length() != dim {
