@@ -116,9 +116,29 @@ fn[G : Geometry] KdTree::count_sorted_radii(
 }
 
 ///|
-/// Counts ordered pairs drawn from `self` and `other` with distance `<= r`.
-/// For a self-join, this includes each point paired with itself and both
-/// orders of every qualifying pair of distinct indices.
+/// Counts ordered pairs `(i, j)` with `i` from `self` and `j` from `other` whose
+/// distance is at most `r` (boundary included).
+///
+/// For a self-join (`self.count_neighbors(self, r)`), this includes each point paired
+/// with itself `(i, i)` and both orders `(i, j)` and `(j, i)` for distinct indices.
+/// Either tree may be empty (returning `0L`).
+///
+/// Parameters:
+/// - `other`: Second tree; nonempty trees must match `self`'s dimension and `boxsize`.
+/// - `r`: Search radius; must be non-negative and not `NaN` (`@double.infinity` is valid).
+/// - `metric`: Distance metric (default `Euclidean`).
+///
+/// Errors:
+/// - `KdError::BadArgument` if `r < 0.0`, `r.is_nan()`, or nonempty trees have mismatched `boxsize`.
+/// - `KdError::DimensionMismatch` if both trees are nonempty and have different dimensions.
+///
+/// ```mbt check
+/// test {
+///   let a = @kdtree.KdTree::new(@kdtree.Points::from_rows([[0.0], [2.0]]))
+///   let b = @kdtree.KdTree::new(@kdtree.Points::from_rows([[0.0], [1.0]]))
+///   assert_eq(a.count_neighbors(b, 1.0), 3L)
+/// }
+/// ```
 pub fn KdTree::count_neighbors(
   self : KdTree,
   other : KdTree,
@@ -129,10 +149,28 @@ pub fn KdTree::count_neighbors(
 }
 
 ///|
-/// Counts pairs at every radius in one traversal and returns the cumulative
-/// counts in input order. Accepts zero, repeated radii and positive infinity.
-/// Either tree can be empty. Nonempty trees must have the same dimension
-/// and the same periods when using periodic boundaries.
+/// Counts qualifying pairs for every radius in `radii` in a single dual-tree
+/// traversal, returning cumulative `Int64` counts in input order.
+///
+/// Accepts unsorted, repeated, zero, and infinite radii, and returns `[]` when
+/// `radii` is empty. Either tree may be empty.
+///
+/// Parameters:
+/// - `other`: Second tree; nonempty trees must match `self`'s dimension and `boxsize`.
+/// - `radii`: Radii to evaluate; each entry must be non-negative and not `NaN`.
+/// - `metric`: Distance metric (default `Euclidean`).
+///
+/// Errors:
+/// - `KdError::BadArgument` if any radius is `< 0.0` or `NaN`, or nonempty trees have mismatched `boxsize`.
+/// - `KdError::DimensionMismatch` if both trees are nonempty and have different dimensions.
+///
+/// ```mbt check
+/// test {
+///   let a = @kdtree.KdTree::new(@kdtree.Points::from_rows([[0.0], [3.0]]))
+///   let b = @kdtree.KdTree::new(@kdtree.Points::from_rows([[0.0], [4.0]]))
+///   assert_eq(a.count_neighbors_many(b, [4.0, 0.0, 1.0]), [4L, 1L, 2L])
+/// }
+/// ```
 pub fn KdTree::count_neighbors_many(
   self : KdTree,
   other : KdTree,

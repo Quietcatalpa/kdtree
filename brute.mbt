@@ -1,8 +1,27 @@
 // Exhaustive reference queries used to check the tree's results.
 
 ///|
-/// The `k` nearest points to `q` by exhaustive search, nearest first (ties
-/// by smaller index). Returns fewer than `k` when there are fewer points.
+/// Finds the `k` nearest points to `q` by exhaustive scan, ordered by distance
+/// then ascending point index. Returns fewer than `k` when `points.n < k`.
+///
+/// Parameters:
+/// - `points`: Point set to scan.
+/// - `q`: Query coordinates of length `points.dim`.
+/// - `k`: Maximum number of neighbors to return; must be at least `1`.
+/// - `metric`: Distance metric (default `Euclidean`).
+///
+/// Errors:
+/// - `KdError::DimensionMismatch` if `q.length() != points.dim`.
+/// - `KdError::NotFinite` if any coordinate in `q` is `NaN` or infinite.
+/// - `KdError::BadArgument` if `k < 1`.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0, 0.0], [1.0, 0.0], [0.0, 2.0]])
+///   let nn = @kdtree.brute_knn(pts, [0.0, 0.0], 2)
+///   assert_eq(nn.map(nb => nb.index), [0, 1])
+/// }
+/// ```
 pub fn brute_knn(
   points : Points,
   q : FixedArray[Double],
@@ -23,7 +42,26 @@ pub fn brute_knn(
 }
 
 ///|
-/// Indices of all points within distance `r` of `q` (inclusive), ascending.
+/// Returns the ascending indices of all points within distance `r` of `q` (inclusive)
+/// by exhaustive scan.
+///
+/// Parameters:
+/// - `points`: Point set to scan.
+/// - `q`: Query coordinates of length `points.dim`.
+/// - `r`: Search radius; must be non-negative and not `NaN` (`@double.infinity` is valid).
+/// - `metric`: Distance metric (default `Euclidean`).
+///
+/// Errors:
+/// - `KdError::DimensionMismatch` if `q.length() != points.dim`.
+/// - `KdError::NotFinite` if any coordinate in `q` is `NaN` or infinite.
+/// - `KdError::BadArgument` if `r < 0.0` or `r.is_nan()`.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0, 0.0], [1.0, 0.0], [3.0, 0.0]])
+///   assert_eq(@kdtree.brute_radius(pts, [0.0, 0.0], 1.0), [0, 1])
+/// }
+/// ```
 pub fn brute_radius(
   points : Points,
   q : FixedArray[Double],
@@ -42,8 +80,25 @@ pub fn brute_radius(
 }
 
 ///|
-/// Indices of all points inside the box `lo <= x <= hi` (inclusive),
-/// ascending.
+/// Returns the ascending indices of all points inside the closed box `lo <= x <= hi`
+/// by exhaustive scan.
+///
+/// Parameters:
+/// - `points`: Point set to scan.
+/// - `lo`: Lower corner coordinates of length `points.dim`.
+/// - `hi`: Upper corner coordinates of length `points.dim`; each `lo[j] <= hi[j]`.
+///
+/// Errors:
+/// - `KdError::DimensionMismatch` if `lo` or `hi` does not have length `points.dim`.
+/// - `KdError::NotFinite` if any coordinate in `lo` or `hi` is `NaN` or infinite.
+/// - `KdError::BadArgument` if `lo[j] > hi[j]` in any dimension.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0, 0.0], [1.0, 1.0], [2.0, 2.0]])
+///   assert_eq(@kdtree.brute_box(pts, [0.0, 0.0], [1.0, 1.0]), [0, 1])
+/// }
+/// ```
 pub fn brute_box(
   points : Points,
   lo : FixedArray[Double],

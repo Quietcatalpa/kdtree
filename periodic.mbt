@@ -1,8 +1,21 @@
 ///|
-/// Period lengths for a toroidal tree.
+/// Period lengths for a flat-torus `KdTree`.
+///
+/// When passed to `KdTree::new(..., boxsize?)`, all stored points must lie in
+/// `[0, L)` along each axis, while query vectors are wrapped modulo `L` into `[0, L)`.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.25, 0.25], [7.75, 0.25]])
+///   let tree = @kdtree.KdTree::new(pts, boxsize=Uniform(8.0))
+///   assert_eq(tree.distance_to(0, [7.75, 0.25]), 0.5)
+/// }
+/// ```
 #derive(Debug, Eq)
 pub(all) enum BoxSize {
+  /// Same positive finite period `L` applied to every coordinate axis.
   Uniform(Double)
+  /// Distinct positive finite period per coordinate axis (length must equal `points.dim`).
   PerAxis(FixedArray[Double])
 }
 
@@ -101,7 +114,26 @@ fn Periodic::check_box(
 }
 
 ///|
-/// Distance from the stored point at `index` to `q` in the tree's geometry.
+/// Computes the distance from stored point `index` to `q` in the tree's geometry
+/// (Cartesian or periodic, wrapping `q` when `boxsize` is set).
+///
+/// Parameters:
+/// - `index`: Zero-based point index in `0..<self.points.n`.
+/// - `q`: Query coordinates of length `self.points.dim`.
+/// - `metric`: Distance metric (default `Euclidean`).
+///
+/// Errors:
+/// - `KdError::BadArgument` if `index < 0` or `index >= self.points.n`.
+/// - `KdError::DimensionMismatch` if `q.length() != self.points.dim`.
+/// - `KdError::NotFinite` if any coordinate in `q` is `NaN` or infinite.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0, 0.0], [3.0, 4.0]])
+///   let tree = @kdtree.KdTree::new(pts)
+///   assert_eq(tree.distance_to(1, [0.0, 0.0]), 5.0)
+/// }
+/// ```
 pub fn KdTree::distance_to(
   self : KdTree,
   index : Int32,

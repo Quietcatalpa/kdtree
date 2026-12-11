@@ -7,13 +7,32 @@
 //           | --box lo,lo:hi,hi | --pairs R)
 
 ///|
-/// A problem with the command line or the input file.
+/// Errors raised while parsing CLI arguments, reading CSV files, or running a query.
+///
+/// ```mbt check
+/// test {
+///   let err = try {
+///     ignore(@cli.run([], _ => ""))
+///     ""
+///   } catch {
+///     @cli.CliError::Usage(msg) => msg
+///   }
+///   assert_true(err.contains("--points is required"))
+/// }
+/// ```
 pub(all) suberror CliError {
+  /// Invalid command-line flags, malformed CSV input, or out-of-range query parameters.
   Usage(String)
 }
 
 ///|
-/// The command-line help text.
+/// Full command-line help text printed for `--help` / `-h` and usage errors.
+///
+/// ```mbt check
+/// test {
+///   assert_true(@cli.usage.contains("usage: kdtree"))
+/// }
+/// ```
 pub let usage : String =
   #|usage: kdtree --points FILE [--cols x,y] [--label NAME]
   #|              [--metric l1|l2|linf] [--leaf-size N] [--json]
@@ -83,8 +102,26 @@ fn build_tree(
 }
 
 ///|
-/// Runs the command. `argv` excludes the program name; `read_file` returns
-/// the contents of a path.
+/// Parses CLI arguments, loads CSV inputs via `read_file`, executes the requested
+/// `KdTree` query, and returns formatted plain-text or `--json` output.
+///
+/// Parameters:
+/// - `argv`: Command-line arguments excluding the executable name.
+/// - `read_file`: Callback that returns the UTF-8 contents of a file path.
+///
+/// Errors:
+/// - `CliError::Usage` if flags are missing or invalid, if `read_file` fails,
+///   if the CSV files are malformed, or if tree/query arguments are invalid.
+///
+/// ```mbt check
+/// test {
+///   let out = @cli.run(
+///     ["--points", "p.csv", "--label", "name", "--query", "0,0", "--k", "1"],
+///     _ => "name,x,y\na,0,0\nb,3,4\n",
+///   )
+///   assert_true(out.contains("1     a"))
+/// }
+/// ```
 pub fn run(
   argv : Array[String],
   read_file : (String) -> String raise,

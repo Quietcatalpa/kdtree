@@ -1,12 +1,35 @@
 ///|
-/// Problems with the input points or query arguments.
+/// Errors raised when building `Points` or `KdTree`, or when validating query arguments.
+///
+/// ```mbt check
+/// test {
+///   let bad = try {
+///     ignore(@kdtree.Points::from_rows([[1.0, 2.0], [3.0]]))
+///     false
+///   } catch {
+///     @kdtree.KdError::DimensionMismatch(expected=2, got=1) => true
+///     _ => false
+///   }
+///   assert_true(bad)
+/// }
+/// ```
 #derive(Debug, Eq)
 pub(all) suberror KdError {
-  /// Rows have different lengths, or a query has the wrong dimension.
-  DimensionMismatch(expected~ : Int32, got~ : Int32)
-  /// A coordinate is NaN or infinite.
-  NotFinite(point~ : Int32, dim~ : Int32)
-  /// An argument is out of range (k < 1, negative radius, inverted box...).
+  /// Point rows, queries, box corners, or paired trees have mismatched dimensions.
+  /// Expected number of coordinates.
+  DimensionMismatch(
+    expected~ : Int32,
+    /// Actual number of coordinates received.
+    got~ : Int32,
+  )
+  /// A coordinate in a point row (`point >= 0`), query, or box corner (`point == -1`) is `NaN` or infinite.
+  /// Zero-based point index, or `-1` for a query vector or box corner.
+  NotFinite(
+    point~ : Int32,
+    /// Zero-based dimension index of the non-finite value.
+    dim~ : Int32,
+  )
+  /// An argument is out of range (`k < 1`, non-positive `upper_bound`, negative/NaN radius, inverted box, invalid `boxsize`, out-of-range index, or `leaf_size < 1`).
   BadArgument(String)
 }
 

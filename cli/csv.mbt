@@ -34,10 +34,26 @@ fn split_line(line : String) -> Array[String] {
 }
 
 ///|
-/// Points read from a CSV file, with optional labels.
+/// Validated points, row labels, and coordinate column names parsed from a CSV table.
+///
+/// ```mbt check
+/// test {
+///   let table = @cli.read_table(
+///     "city,lon,lat\nBeijing,116.4,39.9\n",
+///     [],
+///     Some("city"),
+///   )
+///   assert_eq(table.columns, ["lon", "lat"])
+///   assert_eq(table.labels, ["Beijing"])
+///   assert_eq(table.points.n, 1)
+/// }
+/// ```
 pub struct Table {
+  /// Validated point coordinates in selected column order.
   points : @kdtree.Points
+  /// Per-row labels from the `--label` column, or stringified zero-based indices (`"0"`, `"1"`, ...).
   labels : Array[String]
+  /// Selected coordinate column names in query order.
   columns : Array[String]
 }
 
@@ -151,8 +167,24 @@ fn read_point_rows(
 }
 
 ///|
-/// Parses the CSV text: `cols` selects coordinate columns (all non-label
-/// columns when empty), `label` names a text column used in the output.
+/// Parses a headered CSV string into a `Table`.
+///
+/// Parameters:
+/// - `text`: Raw CSV text containing a header line and zero or more data rows (blank lines are skipped).
+/// - `cols`: Coordinate column names to extract in order; when empty, all columns except `label` are used.
+/// - `label`: Optional column name for row labels; when `None`, rows are labeled `"0"`, `"1"`, ...
+///
+/// Errors:
+/// - `CliError::Usage` if `text` has no non-empty lines, a named column is missing,
+///   a row has the wrong field count, or any coordinate cell is non-numeric or non-finite.
+///
+/// ```mbt check
+/// test {
+///   let table = @cli.read_table("id,x,y\np0,1,2\n", ["y", "x"], Some("id"))
+///   assert_eq(table.columns, ["y", "x"])
+///   assert_eq(table.points.at(0, 0), 2.0)
+/// }
+/// ```
 pub fn read_table(
   text : String,
   cols : Array[String],

@@ -19,10 +19,22 @@ priv struct Node {
 }
 
 ///|
-/// A k-d tree over a fixed set of points.
+/// A static sliding-midpoint k-d tree over a fixed set of points.
+///
+/// Build a tree once with `KdTree::new`, then run exact k-NN, radius, box,
+/// pair, or dual-tree neighbor-count queries in Cartesian or periodic geometry.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0, 0.0], [1.0, 0.0], [3.0, 4.0]])
+///   let tree = @kdtree.KdTree::new(pts)
+///   assert_eq(tree.knn([0.1, 0.0], 1).map(nb => nb.index), [0])
+/// }
+/// ```
 pub struct KdTree {
+  /// Validated point set indexed by this tree.
   points : Points
-  /// Maximum number of points in a leaf.
+  /// Maximum number of points stored in a leaf (unless all points in a node coincide).
   leaf_size : Int32
   priv index : FixedArray[Int32]
   priv nodes : Array[Node]
@@ -142,8 +154,29 @@ fn KdTree::build(self : KdTree) -> Unit {
 }
 
 ///|
-/// Builds the tree. `leaf_size` (default 16, as in SciPy) trades build time
-/// against query time. Set `boxsize` to enable periodic distances.
+/// Builds a static sliding-midpoint k-d tree over `points`.
+///
+/// An empty `points` produces a tree with `node_count() == 0` and `depth() == 0`.
+///
+/// Parameters:
+/// - `points`: Validated point set to index.
+/// - `leaf_size`: Maximum points per leaf (default `16`, matching SciPy); must be at least `1`.
+/// - `boxsize`: Optional periodic boundary lengths (`Uniform` or `PerAxis`). When set,
+///   all coordinates in `points` must lie in `[0, L)` for each period `L`.
+///
+/// Errors:
+/// - `KdError::BadArgument` if `leaf_size < 1`, if any `boxsize` length is non-positive
+///   or non-finite, or if any point lies outside `[0, L)`.
+/// - `KdError::DimensionMismatch` if `boxsize` is `PerAxis` with length `!= points.dim`.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.25, 0.25], [7.75, 0.25]])
+///   let tree = @kdtree.KdTree::new(pts, leaf_size=4, boxsize=Uniform(8.0))
+///   assert_eq(tree.node_count(), 1)
+///   assert_eq(tree.depth(), 1)
+/// }
+/// ```
 pub fn KdTree::new(
   points : Points,
   leaf_size~ : Int32 = 16,
@@ -170,13 +203,29 @@ pub fn KdTree::new(
 }
 
 ///|
-/// Number of nodes (for tests and statistics).
+/// Returns the total number of internal and leaf nodes in the tree (`0` when empty).
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0], [1.0], [2.0]])
+///   let tree = @kdtree.KdTree::new(pts, leaf_size=1)
+///   assert_eq(tree.node_count(), 5)
+/// }
+/// ```
 pub fn KdTree::node_count(self : KdTree) -> Int32 {
   self.nodes.length()
 }
 
 ///|
-/// Depth of the deepest leaf (a single leaf has depth 1).
+/// Returns the depth of the deepest leaf (`0` when empty, `1` for a single leaf).
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0], [1.0]])
+///   assert_eq(@kdtree.KdTree::new(pts, leaf_size=2).depth(), 1)
+///   assert_eq(@kdtree.KdTree::new(pts, leaf_size=1).depth(), 2)
+/// }
+/// ```
 pub fn KdTree::depth(self : KdTree) -> Int32 {
   if self.nodes.is_empty() {
     return 0
@@ -197,15 +246,37 @@ pub fn KdTree::depth(self : KdTree) -> Int32 {
 }
 
 ///|
-/// A neighbour found by a query: its index in the input and its distance.
+/// A neighbor returned by a k-NN query: its zero-based input index and distance.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0], [2.0]])
+///   let nb = @kdtree.KdTree::new(pts).knn([0.5], 1)[0]
+///   assert_eq(nb.index, 0)
+///   assert_eq(nb.distance, 0.5)
+/// }
+/// ```
 #derive(Debug, Eq)
 pub struct Neighbor {
+  /// Zero-based index of the point in `Points`.
   index : Int32
+  /// Distance from the query point under the selected metric and geometry.
   distance : Double
 }
 
 ///|
-/// Orders neighbours by distance, then by index (so ties are deterministic).
+/// Orders two neighbors by ascending `distance`, breaking exact ties by ascending `index`.
+///
+/// Parameters:
+/// - `other`: Neighbor to compare against `self`.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0], [2.0]])
+///   let nn = @kdtree.KdTree::new(pts).knn([1.0], 2)
+///   assert_true(nn[0].compare_to(nn[1]) < 0)
+/// }
+/// ```
 pub fn Neighbor::compare_to(self : Neighbor, other : Neighbor) -> Int32 {
   let c = self.distance.compare(other.distance)
   if c != 0 {
@@ -262,10 +333,31 @@ fn[G : Geometry] KdTree::knn_search(
 }
 
 ///|
-/// The `k` nearest points to `q`, nearest first; ties are broken by the
-/// smaller index (SciPy leaves the order of tied points unspecified).
-/// A finite `upper_bound` is exclusive. The default infinite bound also
-/// returns points whose distances overflow to infinity.
+/// Finds up to `k` nearest points to `q`, ordered by distance then ascending index.
+///
+/// A finite `upper_bound` is exclusive (`distance < upper_bound`), which may return
+/// fewer than `k` neighbors. The default infinite bound also returns points whose
+/// Euclidean distance overflows to `@double.infinity`.
+///
+/// Parameters:
+/// - `q`: Query coordinates of length `self.points.dim`.
+/// - `k`: Maximum number of neighbors to return; must be at least `1`.
+/// - `metric`: Distance metric (default `Euclidean`).
+/// - `upper_bound`: Exclusive upper bound on distance (default `@double.infinity`);
+///   must be positive and not `NaN`.
+///
+/// Errors:
+/// - `KdError::DimensionMismatch` if `q.length() != self.points.dim`.
+/// - `KdError::NotFinite` if any coordinate in `q` is `NaN` or infinite.
+/// - `KdError::BadArgument` if `k < 1` or `upper_bound <= 0.0` or `upper_bound.is_nan()`.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
+///   let tree = @kdtree.KdTree::new(pts)
+///   assert_eq(tree.knn([0.0, 0.0], 2).map(nb => nb.index), [0, 1])
+/// }
+/// ```
 pub fn KdTree::knn(
   self : KdTree,
   q : FixedArray[Double],
@@ -277,8 +369,28 @@ pub fn KdTree::knn(
 }
 
 ///|
-/// Runs `knn` for each query and returns one result per input row, in order.
-/// `k` and `upper_bound` are validated even when `queries` is empty.
+/// Runs `knn` for every query row in `queries`, returning results in input order.
+///
+/// Parameters:
+/// - `queries`: Array of query vectors, each of length `self.points.dim`.
+/// - `k`: Maximum number of neighbors per query; validated even when `queries` is empty.
+/// - `metric`: Distance metric (default `Euclidean`).
+/// - `upper_bound`: Exclusive distance upper bound (default `@double.infinity`);
+///   validated even when `queries` is empty.
+///
+/// Errors:
+/// - `KdError::BadArgument` if `k < 1` or `upper_bound <= 0.0` or `upper_bound.is_nan()`.
+/// - `KdError::DimensionMismatch` if any row in `queries` has length `!= self.points.dim`.
+/// - `KdError::NotFinite` if any coordinate in `queries` is `NaN` or infinite.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0], [2.0], [5.0]])
+///   let tree = @kdtree.KdTree::new(pts)
+///   let res = tree.knn_many([[0.2], [4.9]], 1)
+///   assert_eq(res.map(row => row[0].index), [0, 2])
+/// }
+/// ```
 pub fn KdTree::knn_many(
   self : KdTree,
   queries : Array[FixedArray[Double]],
@@ -293,15 +405,45 @@ pub fn KdTree::knn_many(
 }
 
 ///|
-/// Work done by one query: how many tree nodes were entered after pruning
-/// and how many point distances were computed during the search.
+/// Work done by a single-query tree traversal.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0], [1.0]])
+///   let (_, stats) = @kdtree.KdTree::new(pts).knn_with_stats([0.0], 1)
+///   assert_eq(stats.nodes_visited, 1)
+///   assert_eq(stats.distance_evals, 2)
+/// }
+/// ```
 pub struct SearchStats {
+  /// Number of tree nodes entered after bounding-box pruning.
   mut nodes_visited : Int32
+  /// Number of point-to-query distance calculations performed (`0` for box queries).
   mut distance_evals : Int32
 }
 
 ///|
-/// `knn` that also reports how much of the tree it had to look at.
+/// Runs `knn` and also returns `SearchStats` for the traversal.
+///
+/// Parameters:
+/// - `q`: Query coordinates of length `self.points.dim`.
+/// - `k`: Maximum number of neighbors to return; must be at least `1`.
+/// - `metric`: Distance metric (default `Euclidean`).
+/// - `upper_bound`: Exclusive upper bound on distance (default `@double.infinity`).
+///
+/// Errors:
+/// - `KdError::DimensionMismatch` if `q.length() != self.points.dim`.
+/// - `KdError::NotFinite` if any coordinate in `q` is `NaN` or infinite.
+/// - `KdError::BadArgument` if `k < 1` or `upper_bound <= 0.0` or `upper_bound.is_nan()`.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0], [1.0], [2.0]])
+///   let (nn, stats) = @kdtree.KdTree::new(pts).knn_with_stats([0.0], 1)
+///   assert_eq(nn.map(nb => nb.index), [0])
+///   assert_true(stats.nodes_visited >= 1)
+/// }
+/// ```
 pub fn KdTree::knn_with_stats(
   self : KdTree,
   q : FixedArray[Double],

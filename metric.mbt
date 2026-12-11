@@ -1,5 +1,15 @@
 ///|
-/// Minkowski distance used by queries.
+/// Minkowski distance metric used by tree and brute-force queries.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0, 0.0], [3.0, 4.0]])
+///   let tree = @kdtree.KdTree::new(pts)
+///   assert_eq(tree.distance_to(1, [0.0, 0.0], metric=Manhattan), 7.0)
+///   assert_eq(tree.distance_to(1, [0.0, 0.0], metric=Euclidean), 5.0)
+///   assert_eq(tree.distance_to(1, [0.0, 0.0], metric=Chebyshev), 4.0)
+/// }
+/// ```
 #derive(Debug, Eq)
 pub(all) enum Metric {
   /// L1, sum of absolute coordinate differences.
@@ -123,7 +133,25 @@ fn Metric::distance_by(
 }
 
 ///|
-/// The distance between two points under this metric.
+/// Computes the distance between `a` and `b` under this metric.
+///
+/// For `Euclidean`, exact zeros return `0.0` in one pass and extreme magnitudes
+/// use power-of-two scaling to avoid spurious overflow or underflow.
+///
+/// Parameters:
+/// - `a`: First coordinate vector.
+/// - `b`: Second coordinate vector; callers must ensure `a.length() == b.length()`
+///   (the loop runs over `0..<a.length()`).
+///
+/// ```mbt check
+/// test {
+///   let a : FixedArray[Double] = [0.0, 0.0]
+///   let b : FixedArray[Double] = [3.0, -4.0]
+///   assert_eq(@kdtree.Metric::Euclidean.distance(a, b), 5.0)
+///   assert_eq(@kdtree.Metric::Manhattan.distance(a, b), 7.0)
+///   assert_eq(@kdtree.Metric::Chebyshev.distance(a, b), 4.0)
+/// }
+/// ```
 pub fn Metric::distance(
   self : Metric,
   a : FixedArray[Double],

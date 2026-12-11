@@ -82,8 +82,28 @@ fn[G : Geometry] KdTree::radius_search_with(
 }
 
 ///|
-/// Indices of all points within distance `r` of `q` (boundary included),
-/// in ascending order (as SciPy's `query_ball_point(return_sorted=True)`).
+/// Returns the ascending indices of all points within distance `r` of `q` (inclusive).
+///
+/// At `r = 0.0`, only points at the exact coordinates of `q` are returned (with `-0.0`
+/// and `0.0` comparing equal).
+///
+/// Parameters:
+/// - `q`: Query coordinates of length `self.points.dim`.
+/// - `r`: Search radius; must be non-negative and not `NaN` (`@double.infinity` is valid).
+/// - `metric`: Distance metric (default `Euclidean`).
+///
+/// Errors:
+/// - `KdError::DimensionMismatch` if `q.length() != self.points.dim`.
+/// - `KdError::NotFinite` if any coordinate in `q` is `NaN` or infinite.
+/// - `KdError::BadArgument` if `r < 0.0` or `r.is_nan()`.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]])
+///   let tree = @kdtree.KdTree::new(pts)
+///   assert_eq(tree.within_radius([0.0, 0.0], 1.0), [0, 1])
+/// }
+/// ```
 pub fn KdTree::within_radius(
   self : KdTree,
   q : FixedArray[Double],
@@ -94,7 +114,32 @@ pub fn KdTree::within_radius(
 }
 
 ///|
-/// `within_radius` with the number of nodes entered and point distances tested.
+/// Runs `within_radius` and also returns `SearchStats` for the traversal.
+///
+/// Subtrees whose bounding boxes lie wholly inside `r` are collected in full
+/// without computing individual point distances.
+///
+/// Parameters:
+/// - `q`: Query coordinates of length `self.points.dim`.
+/// - `r`: Search radius; must be non-negative and not `NaN`.
+/// - `metric`: Distance metric (default `Euclidean`).
+///
+/// Errors:
+/// - `KdError::DimensionMismatch` if `q.length() != self.points.dim`.
+/// - `KdError::NotFinite` if any coordinate in `q` is `NaN` or infinite.
+/// - `KdError::BadArgument` if `r < 0.0` or `r.is_nan()`.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0], [1.0]])
+///   let (ids, stats) = @kdtree.KdTree::new(pts).within_radius_with_stats(
+///     [0.0],
+///     10.0,
+///   )
+///   assert_eq(ids, [0, 1])
+///   assert_eq(stats.distance_evals, 0)
+/// }
+/// ```
 pub fn KdTree::within_radius_with_stats(
   self : KdTree,
   q : FixedArray[Double],
@@ -118,7 +163,24 @@ pub fn KdTree::within_radius_with_stats(
 }
 
 ///|
-/// Number of points within distance `r` of `q` (boundary included).
+/// Counts points within distance `r` of `q` (inclusive) without collecting indices.
+///
+/// Parameters:
+/// - `q`: Query coordinates of length `self.points.dim`.
+/// - `r`: Search radius; must be non-negative and not `NaN`.
+/// - `metric`: Distance metric (default `Euclidean`).
+///
+/// Errors:
+/// - `KdError::DimensionMismatch` if `q.length() != self.points.dim`.
+/// - `KdError::NotFinite` if any coordinate in `q` is `NaN` or infinite.
+/// - `KdError::BadArgument` if `r < 0.0` or `r.is_nan()`.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0, 0.0], [3.0, 4.0]])
+///   assert_eq(@kdtree.KdTree::new(pts).count_within([0.0, 0.0], 5.0), 2)
+/// }
+/// ```
 pub fn KdTree::count_within(
   self : KdTree,
   q : FixedArray[Double],
@@ -134,8 +196,25 @@ pub fn KdTree::count_within(
 }
 
 ///|
-/// Runs `within_radius` for each query and returns one result per input row,
-/// in order. `r` is validated even when `queries` is empty.
+/// Runs `within_radius` for every query row in `queries`, returning results in input order.
+///
+/// Parameters:
+/// - `queries`: Array of query vectors, each of length `self.points.dim`.
+/// - `r`: Search radius; validated even when `queries` is empty.
+/// - `metric`: Distance metric (default `Euclidean`).
+///
+/// Errors:
+/// - `KdError::BadArgument` if `r < 0.0` or `r.is_nan()`.
+/// - `KdError::DimensionMismatch` if any row in `queries` has length `!= self.points.dim`.
+/// - `KdError::NotFinite` if any coordinate in `queries` is `NaN` or infinite.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0], [2.0], [5.0]])
+///   let res = @kdtree.KdTree::new(pts).radius_many([[0.0], [5.0]], 0.5)
+///   assert_eq(res, [[0], [2]])
+/// }
+/// ```
 pub fn KdTree::radius_many(
   self : KdTree,
   queries : Array[FixedArray[Double]],
@@ -196,9 +275,28 @@ fn[G : Geometry] KdTree::box_search(
 }
 
 ///|
-/// Indices of all points with `lo[j] <= x[j] <= hi[j]` in every dimension,
-/// in ascending order. On a periodic axis, `lo > hi` crosses the seam.
-/// Periodic corners need `0 <= lo < L` and `0 <= hi <= L`.
+/// Returns the ascending indices of all points inside the closed box `[lo, hi]`.
+///
+/// In Cartesian geometry, every dimension requires `lo[j] <= x[j] <= hi[j]`.
+/// On a periodic axis with period `L`, corners satisfy `0 <= lo[j] < L` and
+/// `0 <= hi[j] <= L`, and `lo[j] > hi[j]` selects the wrapped union
+/// `[lo[j], L) ∪ [0, hi[j]]`.
+///
+/// Parameters:
+/// - `lo`: Lower corner coordinates of length `self.points.dim`.
+/// - `hi`: Upper corner coordinates of length `self.points.dim`.
+///
+/// Errors:
+/// - `KdError::DimensionMismatch` if `lo` or `hi` does not have length `self.points.dim`.
+/// - `KdError::NotFinite` if any coordinate in `lo` or `hi` is `NaN` or infinite.
+/// - `KdError::BadArgument` if `lo[j] > hi[j]` (Cartesian) or a periodic corner is out of range.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0, 0.0], [1.0, 1.0], [2.0, 2.0]])
+///   assert_eq(@kdtree.KdTree::new(pts).within_box([0.0, 0.0], [1.0, 1.0]), [0, 1])
+/// }
+/// ```
 pub fn KdTree::within_box(
   self : KdTree,
   lo : FixedArray[Double],
@@ -208,7 +306,28 @@ pub fn KdTree::within_box(
 }
 
 ///|
-/// `within_box` with the number of nodes entered. No point distances are tested.
+/// Runs `within_box` and also returns `SearchStats` (`distance_evals` is always `0`).
+///
+/// Parameters:
+/// - `lo`: Lower corner coordinates of length `self.points.dim`.
+/// - `hi`: Upper corner coordinates of length `self.points.dim`.
+///
+/// Errors:
+/// - `KdError::DimensionMismatch` if `lo` or `hi` does not have length `self.points.dim`.
+/// - `KdError::NotFinite` if any coordinate in `lo` or `hi` is `NaN` or infinite.
+/// - `KdError::BadArgument` if `lo[j] > hi[j]` (Cartesian) or a periodic corner is out of range.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0, 0.0], [1.0, 1.0]])
+///   let (ids, stats) = @kdtree.KdTree::new(pts).within_box_with_stats(
+///     [0.0, 0.0],
+///     [1.0, 1.0],
+///   )
+///   assert_eq(ids, [0, 1])
+///   assert_eq(stats.distance_evals, 0)
+/// }
+/// ```
 pub fn KdTree::within_box_with_stats(
   self : KdTree,
   lo : FixedArray[Double],

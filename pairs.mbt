@@ -3,16 +3,39 @@
 // only partners with a larger index are kept, so every pair appears once.
 
 ///|
-/// Totals across the radius searches for all points. A node or distance
-/// tested in multiple searches contributes once per search.
+/// Totals summed across the per-point radius searches of `pairs_within_with_stats`.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0], [1.0], [4.0]])
+///   let (_, stats) = @kdtree.KdTree::new(pts).pairs_within_with_stats(1.0)
+///   assert_true(stats.nodes_visited >= 1L)
+/// }
+/// ```
 pub struct PairSearchStats {
+  /// Total tree nodes entered across all point radius searches.
   nodes_visited : Int64
+  /// Total point distance calculations across all point radius searches.
   distance_evals : Int64
 }
 
 ///|
-/// Pairs `(i, j)` with `i < j` and `distance(p_i, p_j) <= r`, sorted
-/// lexicographically.
+/// Returns all pairs `(i, j)` with `i < j` and `distance(p_i, p_j) <= r`, sorted
+/// lexicographically (matching SciPy's `cKDTree.query_pairs`).
+///
+/// Parameters:
+/// - `r`: Maximum pair distance (inclusive); must be non-negative and not `NaN`.
+/// - `metric`: Distance metric (default `Euclidean`).
+///
+/// Errors:
+/// - `KdError::BadArgument` if `r < 0.0` or `r.is_nan()`.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0], [1.0], [4.0]])
+///   assert_eq(@kdtree.KdTree::new(pts).pairs_within(1.0), [(0, 1)])
+/// }
+/// ```
 pub fn KdTree::pairs_within(
   self : KdTree,
   r : Double,
@@ -22,7 +45,23 @@ pub fn KdTree::pairs_within(
 }
 
 ///|
-/// `pairs_within` with totals for the underlying radius searches.
+/// Runs `pairs_within` and also returns 64-bit `PairSearchStats` totals.
+///
+/// Parameters:
+/// - `r`: Maximum pair distance (inclusive); must be non-negative and not `NaN`.
+/// - `metric`: Distance metric (default `Euclidean`).
+///
+/// Errors:
+/// - `KdError::BadArgument` if `r < 0.0` or `r.is_nan()`.
+///
+/// ```mbt check
+/// test {
+///   let pts = @kdtree.Points::from_rows([[0.0], [1.0]])
+///   let (pairs, stats) = @kdtree.KdTree::new(pts).pairs_within_with_stats(1.0)
+///   assert_eq(pairs, [(0, 1)])
+///   assert_true(stats.nodes_visited > 0L)
+/// }
+/// ```
 pub fn KdTree::pairs_within_with_stats(
   self : KdTree,
   r : Double,
