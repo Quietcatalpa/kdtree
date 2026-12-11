@@ -118,7 +118,7 @@ test "errors are reported, not thrown" {
     content=(
       #|error: unexpected argument "--query"
       #|usage: kdtree --points FILE [--cols x,y] [--label NAME]
-      #|              [--metric l1|l2|linf] [--leaf-size N]
+      #|              [--metric l1|l2|linf] [--leaf-size N] [--json]
       #|              ((--query X,Y | --queries FILE) [--k K | --radius R]
       #|               | --box LO,LO:HI,HI | --pairs R)
       #|
@@ -126,6 +126,7 @@ test "errors are reported, not thrown" {
       #|(default: every column except --label).
       #|--queries reads a CSV without a header, one query per row, in coordinate
       #|column order.
+      #|--json prints one JSON object with results and search statistics.
     ),
   )
 }

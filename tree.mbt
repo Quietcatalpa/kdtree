@@ -342,8 +342,8 @@ fn check_knn_args(k : Int32, upper_bound : Double) -> Unit raise KdError {
 }
 
 ///|
-/// Work done by one query: how many tree nodes were entered and how many
-/// point distances were computed (a brute-force search computes `n`).
+/// Work done by one query: how many tree nodes were entered after pruning
+/// and how many point distances were computed during the search.
 pub struct SearchStats {
   mut nodes_visited : Int32
   mut distance_evals : Int32

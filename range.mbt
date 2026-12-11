@@ -36,12 +36,14 @@ fn KdTree::radius_search(
   rr : Double,
   metric : Metric,
   out : Array[Int32],
+  stats : SearchStats,
 ) -> Unit {
   let stack = [0]
   while stack.pop() is Some(id) {
     if self.box_reduced(id, q, metric) > rr {
       continue
     }
+    stats.nodes_visited += 1
     if self.box_far_reduced(id, q, metric) <= rr {
       // every corner is within reach, so every point is
       self.collect_all(id, out)
@@ -51,6 +53,7 @@ fn KdTree::radius_search(
     if nd.split_dim < 0 {
       for p in nd.start..<nd.end {
         let i = self.index[p]
+        stats.distance_evals += 1
         if self.points.reduced_to(i, q, metric) <= rr {
           out.push(i)
         }
@@ -71,15 +74,27 @@ pub fn KdTree::within_radius(
   r : Double,
   metric~ : Metric = Euclidean,
 ) -> Array[Int32] raise KdError {
+  self.within_radius_with_stats(q, r, metric~).0
+}
+
+///|
+/// `within_radius` with the number of nodes entered and point distances tested.
+pub fn KdTree::within_radius_with_stats(
+  self : KdTree,
+  q : FixedArray[Double],
+  r : Double,
+  metric~ : Metric = Euclidean,
+) -> (Array[Int32], SearchStats) raise KdError {
   check_query(self.points, q)
   check_radius_arg(r)
   let out : Array[Int32] = []
+  let stats : SearchStats = { nodes_visited: 0, distance_evals: 0, }
   if self.points.n > 0 {
     let metric = metric.for_radius(r)
-    self.radius_search(q, metric.reduce(r), metric, out)
+    self.radius_search(q, metric.reduce(r), metric, out, stats)
   }
   out.sort()
-  out
+  (out, stats)
 }
 
 ///|
@@ -110,6 +125,7 @@ fn KdTree::box_search(
   lo : FixedArray[Double],
   hi : FixedArray[Double],
   out : Array[Int32],
+  stats : SearchStats,
 ) -> Unit {
   let stack = [0]
   visit~: while stack.pop() is Some(id) {
@@ -123,6 +139,7 @@ fn KdTree::box_search(
         inside = false
       }
     }
+    stats.nodes_visited += 1
     if inside {
       self.collect_all(id, out)
       continue visit~
@@ -157,6 +174,16 @@ pub fn KdTree::within_box(
   lo : FixedArray[Double],
   hi : FixedArray[Double],
 ) -> Array[Int32] raise KdError {
+  self.within_box_with_stats(lo, hi).0
+}
+
+///|
+/// `within_box` with the number of nodes entered. No point distances are tested.
+pub fn KdTree::within_box_with_stats(
+  self : KdTree,
+  lo : FixedArray[Double],
+  hi : FixedArray[Double],
+) -> (Array[Int32], SearchStats) raise KdError {
   check_query(self.points, lo)
   check_query(self.points, hi)
   for j in 0..<self.points.dim {
@@ -165,9 +192,10 @@ pub fn KdTree::within_box(
     }
   }
   let out : Array[Int32] = []
+  let stats : SearchStats = { nodes_visited: 0, distance_evals: 0, }
   if self.points.n > 0 {
-    self.box_search(lo, hi, out)
+    self.box_search(lo, hi, out, stats)
   }
   out.sort()
-  out
+  (out, stats)
 }

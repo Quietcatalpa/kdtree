@@ -1,4 +1,9 @@
 import {
   "Quietcatalpa/kdtree",
+  "moonbitlang/core/json",
   "moonbitlang/core/string",
 }
+
+import {
+  "moonbitlang/core/random",
+} for "test"

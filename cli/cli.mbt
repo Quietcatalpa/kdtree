@@ -2,7 +2,7 @@
 // returns the text to print, so it can be tested without a file system.
 //
 //   kdtree --points FILE [--cols x,y] [--label name] [--metric l1|l2|linf]
-//          [--leaf-size N]
+//          [--leaf-size N] [--json]
 //          ((--query x,y | --queries FILE) [--k K | --radius R]
 //           | --box lo,lo:hi,hi | --pairs R)
 
@@ -15,7 +15,7 @@ pub(all) suberror CliError {
 ///|
 pub let usage : String =
   #|usage: kdtree --points FILE [--cols x,y] [--label NAME]
-  #|              [--metric l1|l2|linf] [--leaf-size N]
+  #|              [--metric l1|l2|linf] [--leaf-size N] [--json]
   #|              ((--query X,Y | --queries FILE) [--k K | --radius R]
   #|               | --box LO,LO:HI,HI | --pairs R)
   #|
@@ -23,6 +23,7 @@ pub let usage : String =
   #|(default: every column except --label).
   #|--queries reads a CSV without a header, one query per row, in coordinate
   #|column order.
+  #|--json prints one JSON object with results and search statistics.
 
 ///|
 /// Splits one CSV line, honouring double quotes.
@@ -231,6 +232,51 @@ fn write_query_heading(out : StringBuilder, i : Int32) -> Unit {
 }
 
 ///|
+fn Table::json_output(
+  self : Table,
+  mode : String,
+  fields : Map[String, Json],
+) -> String {
+  let doc : Map[String, Json] = {
+    "mode": Json::string(mode),
+    "columns": @json.to_json(self.columns),
+    "point_count": @json.to_json(self.points.n),
+  }
+  for key, value in fields {
+    doc[key] = value
+  }
+  Json::object(doc).stringify()
+}
+
+///|
+fn Table::neighbor_json(self : Table, index : Int32, distance : Double) -> Json {
+  { "index": index, "label": self.labels[index], "distance": distance }
+}
+
+///|
+fn stats_json(stats : @kdtree.SearchStats) -> Json {
+  {
+    "nodes_visited": stats.nodes_visited,
+    "distance_evals": stats.distance_evals,
+  }
+}
+
+///|
+fn query_json(
+  q : FixedArray[Double],
+  neighbors : Array[Json],
+  stats : @kdtree.SearchStats,
+) -> Json {
+  { "query": q, "neighbors": neighbors, "stats": stats_json(stats) }
+}
+
+///|
+fn json_integer(value : Int64) -> Json {
+  // Keep the exact decimal digits of the 64-bit total as a JSON number.
+  Json::number(value.to_double(), repr=value.to_string())
+}
+
+///|
 /// Runs the command. `argv` excludes the program name; `read_file` returns
 /// the contents of a path.
 pub fn run(
@@ -238,11 +284,17 @@ pub fn run(
   read_file : (String) -> String raise,
 ) -> String raise CliError {
   let opts : Map[String, String] = Map([])
+  let mut json_output = false
   let mut i = 0
   while i < argv.length() {
     let a = argv[i]
     if a == "--help" || a == "-h" {
       return usage
+    }
+    if a == "--json" {
+      json_output = true
+      i += 1
+      continue
     }
     if !a.has_prefix("--") || i + 1 >= argv.length() {
       raise Usage("unexpected argument \"\{a}\"\n" + usage)
@@ -292,19 +344,39 @@ pub fn run(
     Euclidean => "L2"
     Chebyshev => "Linf"
   }
+  let json_metric = Json::string(metric_name.to_lower())
   let dim = table.points.dim
-  let mut w = 7
-  for l in table.labels {
-    if l.length() + 2 > w {
-      w = l.length() + 2
-    }
-  }
   if opts.get("pairs") is Some(rs) {
     let r = @string.parse_double(rs) catch {
       _ => raise Usage("--pairs needs a number")
     }
-    let pairs = tree.pairs_within(r, metric~) catch {
+    let (pairs, stats) = tree.pairs_within_with_stats(r, metric~) catch {
       _ => raise Usage("--pairs needs r >= 0")
+    }
+    if json_output {
+      let pairs = pairs.map(p => {
+        let (i, j) = p
+        let distance = metric.distance(
+          table.points.point(i),
+          table.points.point(j),
+        )
+        (
+          {
+            "indices": [i, j],
+            "labels": [table.labels[i], table.labels[j]],
+            "distance": distance,
+          } : Json)
+      })
+      let search_stats : Json = {
+        "nodes_visited": json_integer(stats.nodes_visited),
+        "distance_evals": json_integer(stats.distance_evals),
+      }
+      return table.json_output("pairs", {
+        "metric": json_metric,
+        "radius": @json.to_json(r),
+        "pairs": Json::array(pairs),
+        "stats": search_stats,
+      })
     }
     out.write_string(
       "\{pairs.length()} pairs within \{rs} (\{metric_name}) among \{table.points.n} points\n",
@@ -327,8 +399,19 @@ pub fn run(
     if lo.length() != dim || hi.length() != dim {
       raise Usage("--box needs \{dim} coordinates per corner")
     }
-    let found = tree.within_box(lo, hi) catch {
+    let (found, stats) = tree.within_box_with_stats(lo, hi) catch {
       _ => raise Usage("--box needs lo <= hi")
+    }
+    if json_output {
+      let neighbors = found.map(index => {
+        ({ "index": index, "label": table.labels[index] } : Json)
+      })
+      return table.json_output("box", {
+        "lo": @json.to_json(lo),
+        "hi": @json.to_json(hi),
+        "neighbors": Json::array(neighbors),
+        "stats": stats_json(stats),
+      })
     }
     out.write_string(
       "\{found.length()} of \{table.points.n} points inside the box\n",
@@ -359,14 +442,39 @@ pub fn run(
       [q]
     }
   }
+  let mut w = 7
+  for l in table.labels {
+    if l.length() + 2 > w {
+      w = l.length() + 2
+    }
+  }
   if opts.get("radius") is Some(rs) {
     let r = @string.parse_double(rs) catch {
       _ => raise Usage("--radius needs a number")
     }
-    let results = tree.radius_many(queries, r, metric~) catch {
+    let results = queries.map(q => tree.within_radius_with_stats(q, r, metric~)) catch {
       _ => raise Usage("--radius needs r >= 0")
     }
-    for i, found in results {
+    if json_output {
+      let rows = Array::makei(results.length(), i => {
+        let (found, stats) = results[i]
+        let q = queries[i]
+        let neighbors = found.map(index => {
+          table.neighbor_json(
+            index,
+            metric.distance(table.points.point(index), q),
+          )
+        })
+        query_json(q, neighbors, stats)
+      })
+      return table.json_output("radius", {
+        "metric": json_metric,
+        "radius": @json.to_json(r),
+        "queries": Json::array(rows),
+      })
+    }
+    for i, result in results {
+      let (found, _) = result
       if batch {
         write_query_heading(out, i)
       }
@@ -387,10 +495,23 @@ pub fn run(
       }
     None => 1
   }
-  let results = tree.knn_many(queries, k, metric~) catch {
+  let results = queries.map(q => tree.knn_with_stats(q, k, metric~)) catch {
     _ => raise Usage("--k must be at least 1")
   }
-  for i, nn in results {
+  if json_output {
+    let rows = Array::makei(results.length(), i => {
+      let (found, stats) = results[i]
+      let neighbors = found.map(nb => table.neighbor_json(nb.index, nb.distance))
+      query_json(queries[i], neighbors, stats)
+    })
+    return table.json_output("nearest", {
+      "metric": json_metric,
+      "k": @json.to_json(k),
+      "queries": Json::array(rows),
+    })
+  }
+  for i, result in results {
+    let (nn, _) = result
     if batch {
       write_query_heading(out, i)
     }
