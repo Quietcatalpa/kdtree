@@ -42,6 +42,115 @@ pub struct Table {
 }
 
 ///|
+priv struct SelectedColumns {
+  coordinates : Array[(Int32, String)]
+  label_index : Int32?
+}
+
+///|
+fn find_column(header : Array[String], name : String) -> Int32 raise CliError {
+  for i, column in header {
+    if column == name {
+      return i
+    }
+  }
+  raise Usage("no column named \{name}")
+}
+
+///|
+fn select_columns(
+  header : Array[String],
+  cols : Array[String],
+  label : String?,
+) -> SelectedColumns raise CliError {
+  let label_index = match label {
+    Some(name) => Some(find_column(header, name))
+    None => None
+  }
+  let coordinates = []
+  if cols.is_empty() {
+    for i, name in header {
+      if label_index != Some(i) {
+        coordinates.push((i, name))
+      }
+    }
+  } else {
+    for name in cols {
+      coordinates.push((find_column(header, name), name))
+    }
+  }
+  { coordinates, label_index, }
+}
+
+///|
+priv enum CoordinateSource {
+  Inline(String)
+  QueryLine(Int32)
+  PointCell(Int32, String)
+}
+
+///|
+fn parse_coordinate(
+  value : StringView,
+  source : CoordinateSource,
+) -> Double raise CliError {
+  let coordinate = @string.parse_double(value) catch {
+    _ =>
+      raise Usage(
+        match source {
+          Inline(what) => "\{what}: \"\{value}\" is not a number"
+          QueryLine(line) =>
+            "--queries line \{line}: \"\{value}\" is not a number"
+          PointCell(line, column) =>
+            "line \{line}: \"\{value}\" in column \{column} is not a number"
+        },
+      )
+  }
+  if coordinate.is_nan() || coordinate.is_inf() {
+    match source {
+      Inline(what) => raise Usage("\{what}: coordinates must be finite")
+      QueryLine(line) =>
+        raise Usage("--queries line \{line}: coordinates must be finite")
+      // Points::from_rows checks finiteness after all point rows have been parsed.
+      PointCell(_, _) => ()
+    }
+  }
+  coordinate
+}
+
+///|
+fn read_point_rows(
+  lines : Array[String],
+  header : Array[String],
+  selected : SelectedColumns,
+) -> (Array[Array[Double]], Array[String]) raise CliError {
+  let rows = []
+  let labels = []
+  for r in 1..<lines.length() {
+    let line_no = r + 1
+    let cells = split_line(lines[r])
+    if cells.length() != header.length() {
+      raise Usage(
+        "line \{line_no} has \{cells.length()} fields, expected \{header.length()}",
+      )
+    }
+    rows.push(
+      selected.coordinates.map(column => {
+        let (i, name) = column
+        parse_coordinate(cells[i], PointCell(line_no, name))
+      }),
+    )
+    labels.push(
+      match selected.label_index {
+        Some(i) => cells[i]
+        None => "\{r - 1}"
+      },
+    )
+  }
+  (rows, labels)
+}
+
+///|
 /// Parses the CSV text: `cols` selects coordinate columns (all non-label
 /// columns when empty), `label` names a text column used in the output.
 pub fn read_table(
@@ -60,86 +169,20 @@ pub fn read_table(
     raise Usage("the points file is empty")
   }
   let header = split_line(lines[0])
-  let find = (name : String) => {
-    for i in 0..<header.length() {
-      if header[i] == name {
-        return Some(i)
-      }
-    }
-    None
-  }
-  let label_idx = match label {
-    Some(name) =>
-      match find(name) {
-        Some(i) => Some(i)
-        None => raise Usage("no column named \{name}")
-      }
-    None => None
-  }
-  let coord_idx : Array[Int32] = []
-  let coord_names : Array[String] = []
-  if cols.length() > 0 {
-    for c in cols {
-      match find(c) {
-        Some(i) => {
-          coord_idx.push(i)
-          coord_names.push(c)
-        }
-        None => raise Usage("no column named \{c}")
-      }
-    }
-  } else {
-    for i in 0..<header.length() {
-      if label_idx != Some(i) {
-        coord_idx.push(i)
-        coord_names.push(header[i])
-      }
-    }
-  }
-  let rows : Array[Array[Double]] = []
-  let labels : Array[String] = []
-  for r in 1..<lines.length() {
-    let cells = split_line(lines[r])
-    if cells.length() != header.length() {
-      raise Usage(
-        "line \{r + 1} has \{cells.length()} fields, expected \{header.length()}",
-      )
-    }
-    rows.push(
-      coord_idx.map(i => {
-        @string.parse_double(cells[i]) catch {
-          _ =>
-            raise Usage(
-              "line \{r + 1}: \"\{cells[i]}\" in column \{header[i]} is not a number",
-            )
-        }
-      }),
-    )
-    labels.push(
-      match label_idx {
-        Some(i) => cells[i]
-        None => "\{r - 1}"
-      },
-    )
-  }
+  let selected = select_columns(header, cols, label)
+  let (rows, labels) = read_point_rows(lines, header, selected)
   let points = @kdtree.Points::from_rows(rows) catch {
     _ => raise Usage("coordinates must be finite numbers")
   }
-  { points, labels, columns: coord_names, }
+  let columns = selected.coordinates.map(column => column.1)
+  { points, labels, columns, }
 }
 
 ///|
 fn parse_vector(s : String, what : String) -> FixedArray[Double] raise CliError {
   let parts = s.split(",").collect()
-  FixedArray::makei(parts.length(), i => {
-    let x = @string.parse_double(parts[i]) catch {
-      _ => raise Usage("\{what}: \"\{parts[i]}\" is not a number")
-    }
-    if x.is_nan() || x.is_inf() {
-      raise Usage("\{what}: coordinates must be finite")
-    }
-    x
-  })
+  let source = CoordinateSource::Inline(what)
+  FixedArray::makei(parts.length(), i => parse_coordinate(parts[i], source))
 }
 
 ///|
@@ -160,19 +203,10 @@ fn read_queries(
         "--queries line \{line_no}: expected \{dim} coordinates, got \{cells.length()}",
       )
     }
-    let q = FixedArray::makei(dim, i => {
-      let x = @string.parse_double(cells[i]) catch {
-        _ =>
-          raise Usage(
-            "--queries line \{line_no}: \"\{cells[i]}\" is not a number",
-          )
-      }
-      if x.is_nan() || x.is_inf() {
-        raise Usage("--queries line \{line_no}: coordinates must be finite")
-      }
-      x
-    })
-    queries.push(q)
+    let source = QueryLine(line_no)
+    queries.push(
+      FixedArray::makei(dim, i => parse_coordinate(cells[i], source)),
+    )
   }
   if queries.is_empty() {
     raise Usage("the queries file is empty")

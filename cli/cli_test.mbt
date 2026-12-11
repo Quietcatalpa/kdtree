@@ -19,6 +19,13 @@ fn reader(path : String) -> String raise {
     "nonfinite.csv" => "121.5,inf"
     "empty.csv" => "\r\n  \n"
     "header.csv" => "lon,lat\r\n \n"
+    "quoted.csv" =>
+      "\r\n name , x , y \r\n \"A, \"\"North\"\"\" , \"2\" , 8 \r\n  \r\n B , 6 , 3 \r\n"
+    "bad_points.csv" => "x,y\r\n1,2\r\n \r\n3,west\r\n"
+    "bad_queries.csv" => "\r\n1,2\r\n \r\n3,west\r\n"
+    "mixed_points.csv" => "x,y\r\n1,inf\r\n \r\n3,west\r\n"
+    "mixed_queries.csv" => "\r\n1,inf\r\n \r\n3,west\r\n"
+    "bad_query_width.csv" => "1,2\r\n \r\nwest\r\n"
     _ => fail("no such file")
   }
 }
@@ -289,6 +296,64 @@ test "reading a table selects columns" {
     content=(
       #|["Beijing", "Tianjin", "Shijiazhuang", "Qingdao", "Weihai", "Yantai"]
     ),
+  )
+}
+
+///|
+test "reordered coordinates preserve quoted CSV labels in text output" {
+  assert_eq(
+    run([
+      "--points", "quoted.csv", "--label", "name", "--cols", "y,x", "--query", "8,2",
+    ]),
+    "1 nearest of 2 points (L2)\nrank  label       distance\n1     A, \"North\"  0\n",
+  )
+}
+
+///|
+test "column projection preserves first matches and explicit duplicates" {
+  let csv = "tag,x,tag,x\r\n7,2,8,3\r\n"
+  let explicit = @cli.read_table(csv, ["x", "tag", "x"], Some("tag"))
+  assert_eq(explicit.columns, ["x", "tag", "x"])
+  assert_eq(explicit.labels, ["7"])
+  assert_eq(explicit.points.coords, [2.0, 7.0, 2.0])
+  let implicit = @cli.read_table(csv, [], Some("tag"))
+  assert_eq(implicit.columns, ["x", "tag", "x"])
+  assert_eq(implicit.labels, ["7"])
+  assert_eq(implicit.points.coords, [2.0, 8.0, 3.0])
+  assert_eq(
+    run([
+      "--points", "quoted.csv", "--cols", "missing-column", "--label", "missing-label",
+      "--query", "8,2",
+    ]),
+    "error: no column named missing-label",
+  )
+}
+
+///|
+test "point and query CSV diagnostics count blank lines differently" {
+  assert_eq(
+    run(["--points", "bad_points.csv", "--query", "1,2"]),
+    "error: line 3: \"west\" in column y is not a number",
+  )
+  assert_eq(
+    run(["--points", "header.csv", "--queries", "bad_queries.csv"]),
+    "error: --queries line 4: \"west\" is not a number",
+  )
+}
+
+///|
+test "CSV coordinate diagnostics preserve error priority" {
+  assert_eq(
+    run(["--points", "mixed_points.csv", "--query", "1,2"]),
+    "error: line 3: \"west\" in column y is not a number",
+  )
+  assert_eq(
+    run(["--points", "header.csv", "--queries", "mixed_queries.csv"]),
+    "error: --queries line 2: coordinates must be finite",
+  )
+  assert_eq(
+    run(["--points", "header.csv", "--queries", "bad_query_width.csv"]),
+    "error: --queries line 3: expected 2 coordinates, got 1",
   )
 }
 

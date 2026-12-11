@@ -347,7 +347,8 @@ so the tree prunes fewer subtrees.
   sliding fallback. Stress tests build and query separate sets of 100,000 collinear points and
   100,000 coincident points, and traverse a tree with 1,000 levels.
 
-`moon test --frozen` reports 600 passing tests.
+`moon test --frozen` reports 604 passing tests. CLI CSV regression tests cover column order,
+duplicate column selection, quoted fields, diagnostic line numbers and error precedence.
 
 ```bash
 python -m pip install -r tools/requirements.txt   # only to regenerate golden data
