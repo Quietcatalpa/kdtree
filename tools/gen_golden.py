@@ -1,7 +1,7 @@
 """Generate golden test data for kdtree from SciPy 1.15.3 scipy.spatial.cKDTree.
 
 The original seeded datasets avoid exact distance ties. The traversal grid
-includes ties and normalizes SciPy's output to the library's index order.
+and boundary datasets normalize SciPy's ties to the library's index order.
 Results are written twice:
 
 * testdata/golden/<case>.json      -- for people to inspect
@@ -108,6 +108,20 @@ test "golden kdtree {name} radius_many {metric}" {{
     return len(payload["knn_many"]) + len(payload["radius_many"])
 
 
+def sorted_knn(tree, queries, k, p, bound=math.inf):
+    # Query all candidates so ties at rank k can be resolved by index.
+    d, idx = tree.query(queries, k=tree.n, p=p, distance_upper_bound=bound)
+    d = d.reshape(-1, tree.n)
+    idx = idx.reshape(-1, tree.n)
+    indices, distances = [], []
+    for row, ids in zip(d, idx):
+        order = np.lexsort((ids, row))[:k]
+        present = order[ids[order] < tree.n]
+        indices.append(ids[present].tolist())
+        distances.append(row[present].tolist())
+    return indices, distances
+
+
 def write_traversal_goldens():
     rng = np.random.default_rng(20261212)
     pts = rng.integers([-24, -3], [25, 4], size=(96, 2))
@@ -133,13 +147,7 @@ fn traversal_grid_queries() -> Array[FixedArray[Double]] {{
 """]
     for p, metric in METRICS:
         for bound in [math.inf, radius]:
-            # Sort all tied candidates before taking k, including ties at rank k.
-            d, idx = tree.query(queries, k=tree.n, p=p, distance_upper_bound=bound)
-            order = np.lexsort((idx, d), axis=1)[:, :k]
-            d = np.take_along_axis(d, order, axis=1)
-            idx = np.take_along_axis(idx, order, axis=1)
-            distances = [row[ids < tree.n].tolist() for row, ids in zip(d, idx)]
-            indices = [ids[ids < tree.n].tolist() for ids in idx]
+            indices, distances = sorted_knn(tree, queries, k, p, bound)
             expected = dict(p=str(p), k=k, d=distances, i=indices)
             bounded = ""
             if math.isfinite(bound):
@@ -188,6 +196,102 @@ test "golden traversal grid boxes" {{
         json.dumps(payload), encoding="utf-8", newline="\n",
     )
     count = len(payload["knn_many"]) + len(payload["radius_many"]) + 1
+    print("wrote", path.relative_to(ROOT), f"({count} golden tests)")
+    return count
+
+
+def write_boundary_goldens():
+    rng = np.random.default_rng(20261213)
+    grid = rng.integers(-3, 4, size=(36, 20))
+    grid[-8:] = grid[:8]
+    datasets = {
+        "singleton": ([[2.0, -1.0]], [[2.0, -1.0], [5.0, 3.0]]),
+        "coincident": ([[2.0, -1.0]] * 6, [[2.0, -1.0], [2.0, 0.0]]),
+        "signed_zero_1d": (
+            [[-0.0], [1.0], [-1.0], [0.0], [2.0], [0.0]],
+            [[0.0], [-0.0], [0.5], [1.0]],
+        ),
+        "grid_20d": (grid, np.vstack([grid[:2], rng.integers(-3, 4, size=(2, 20))])),
+    }
+    leaf_sizes = [1, 4, 32]
+    payload = dict(scipy=scipy.__version__, leaf_sizes=leaf_sizes, cases={})
+    body = []
+    count = 0
+    for name, (points, queries) in datasets.items():
+        tree = cKDTree(points)
+        case = dict(
+            points=np.asarray(points).tolist(), queries=np.asarray(queries).tolist(),
+            knn_many=[], radius_many=[], pairs=[],
+        )
+        payload["cases"][name] = case
+        body.append(f"""
+///|
+fn boundary_points_{name}() -> @kdtree.Points raise {{
+  @kdtree.Points::from_rows({mbt_rows(points, mbt_floats)})
+}}
+
+///|
+fn boundary_queries_{name}() -> Array[FixedArray[Double]] {{
+  {mbt_rows(queries, mbt_floats)}
+}}
+""")
+        for p, metric in METRICS:
+            for k in [min(2, tree.n), tree.n + 3]:
+                indices, distances = sorted_knn(tree, queries, k, p)
+                case["knn_many"].append(dict(p=str(p), k=k, i=indices, d=distances))
+                body.append(f"""
+///|
+test "golden boundary {name} knn_many {metric} k={k}" {{
+  for leaf_size in {leaf_sizes} {{
+    check_knn_many(boundary_points_{name}(), boundary_queries_{name}(), {k},
+      @kdtree.Metric::{metric}, @double.infinity, {mbt_rows(indices, mbt_ints)},
+      {mbt_rows(distances, mbt_floats)}, leaf_size~, relative_tolerance=0.0)
+  }}
+}}
+""")
+                count += 1
+            inside = tree.query_ball_point(queries, 0.0, p=p, return_sorted=True).tolist()
+            case["radius_many"].append(dict(p=str(p), r=0.0, i=inside))
+            body.append(f"""
+///|
+test "golden boundary {name} zero radius {metric}" {{
+  for leaf_size in {leaf_sizes} {{
+    check_radius_many(boundary_points_{name}(), boundary_queries_{name}(), 0.0,
+      @kdtree.Metric::{metric}, {mbt_rows(inside, mbt_ints)}, leaf_size~)
+  }}
+}}
+""")
+            pairs = sorted(tree.query_pairs(0.0, p=p))
+            case["pairs"].append(dict(p=str(p), r=0.0, pairs=pairs))
+            body.append(f"""
+///|
+test "golden boundary {name} zero radius pairs {metric}" {{
+  for leaf_size in {leaf_sizes} {{
+    check_pairs(boundary_points_{name}(), 0.0, @kdtree.Metric::{metric},
+      {mbt_ints(i for pair in pairs for i in pair)}, leaf_size~)
+  }}
+}}
+""")
+            count += 2
+        # A zero-radius Chebyshev ball is a closed box collapsed to its centre.
+        boxes = tree.query_ball_point(queries, 0.0, p=math.inf, return_sorted=True).tolist()
+        half_widths = [0.0] * tree.m
+        case["box"] = dict(half_widths=half_widths, i=boxes)
+        body.append(f"""
+///|
+test "golden boundary {name} zero-width boxes" {{
+  for leaf_size in {leaf_sizes} {{
+    check_boxes(boundary_points_{name}(), boundary_queries_{name}(),
+      {mbt_floats(half_widths)}, {mbt_rows(boxes, mbt_ints)}, leaf_size~)
+  }}
+}}
+""")
+        count += 1
+    path = ROOT / "golden_boundary_gen_test.mbt"
+    path.write_text(HEADER + "".join(body), encoding="utf-8", newline="\n")
+    (GOLDEN / "boundary_cases.json").write_text(
+        json.dumps(payload), encoding="utf-8", newline="\n",
+    )
     print("wrote", path.relative_to(ROOT), f"({count} golden tests)")
     return count
 
@@ -258,7 +362,8 @@ test "golden kdtree {name} pairs {metric}" {{
     path.write_text(HEADER + "".join(body + batch_body), encoding="utf-8", newline="\n")
     print("wrote", path.relative_to(ROOT), f"({count + batch_count} golden tests, {batch_count} batch)")
     traversal_count = write_traversal_goldens()
-    print(f"{count + batch_count + traversal_count} golden tests total")
+    boundary_count = write_boundary_goldens()
+    print(f"{count + batch_count + traversal_count + boundary_count} golden tests total")
 
 
 if __name__ == "__main__":

@@ -59,6 +59,17 @@ fn Metric::reduce(self : Metric, d : Double) -> Double {
 }
 
 ///|
+/// All metrics have the same set of exact matches. Comparing coordinate
+/// differences directly at zero avoids underflow when squaring for L2.
+fn Metric::for_radius(self : Metric, r : Double) -> Metric {
+  if r == 0.0 {
+    Chebyshev
+  } else {
+    self
+  }
+}
+
+///|
 /// The distance between two points under this metric.
 pub fn Metric::distance(
   self : Metric,
@@ -154,7 +165,7 @@ fn check_query(points : Points, q : FixedArray[Double]) -> Unit raise KdError {
     raise DimensionMismatch(expected=points.dim, got=q.length())
   }
   for j in 0..<q.length() {
-    if q[j].is_nan() {
+    if q[j].is_nan() || q[j].is_inf() {
       raise NotFinite(point=-1, dim=j)
     }
   }
@@ -196,6 +207,7 @@ pub fn brute_radius(
   if r < 0.0 || r.is_nan() {
     raise BadArgument("radius must be non-negative")
   }
+  let metric = metric.for_radius(r)
   let rr = metric.reduce(r)
   let out : Array[Int32] = []
   for i in 0..<points.n {

@@ -158,9 +158,13 @@ pub fn read_table(
 fn parse_vector(s : String, what : String) -> FixedArray[Double] raise CliError {
   let parts = s.split(",").collect()
   FixedArray::makei(parts.length(), i => {
-    @string.parse_double(parts[i]) catch {
+    let x = @string.parse_double(parts[i]) catch {
       _ => raise Usage("\{what}: \"\{parts[i]}\" is not a number")
     }
+    if x.is_nan() || x.is_inf() {
+      raise Usage("\{what}: coordinates must be finite")
+    }
+    x
   })
 }
 

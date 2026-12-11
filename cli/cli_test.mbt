@@ -216,3 +216,23 @@ test "reading a table selects columns" {
     ),
   )
 }
+
+///|
+test "non-finite inline coordinates get coordinate errors" {
+  let args = ["--points", "cities.csv", "--label", "city"]
+  for value in ["nan", "inf", "-inf"] {
+    let q = "121.5,\{value}"
+    assert_eq(
+      run(args + ["--query", q]),
+      "error: --query: coordinates must be finite",
+    )
+    assert_eq(
+      run(args + ["--query", q, "--radius", "0"]),
+      "error: --query: coordinates must be finite",
+    )
+    assert_eq(
+      run(args + ["--box", "120,36:123,\{value}"]),
+      "error: --box: coordinates must be finite",
+    )
+  }
+}

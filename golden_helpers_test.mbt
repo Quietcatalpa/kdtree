@@ -12,18 +12,20 @@ fn check_knn(
 }
 
 ///|
-/// Indices must equal SciPy's exactly; distances may differ in the last bit
-/// (SciPy raises the reduced distance to 1/p), so they are compared to 1e-12.
+/// Indices must equal SciPy's exactly. Distances allow rounding differences
+/// by default; the boundary fixtures require exact equality.
 fn assert_scipy_neighbors(
   got : Array[@kdtree.Neighbor],
   want_idx : FixedArray[Int32],
   want_dist : FixedArray[Double],
+  relative_tolerance~ : Double = 1.0e-12,
 ) -> Unit raise Error {
   assert_eq(got.length(), want_idx.length())
   for r in 0..<got.length() {
     assert_eq(got[r].index, want_idx[r], msg="rank \{r}")
     assert_true(
-      (got[r].distance - want_dist[r]).abs() <= 1.0e-12 * want_dist[r].abs(),
+      (got[r].distance - want_dist[r]).abs() <=
+      relative_tolerance * want_dist[r].abs(),
       msg="distance at rank \{r}: \{got[r].distance} vs \{want_dist[r]}",
     )
   }
@@ -51,6 +53,7 @@ fn check_knn_many(
   want_idx : Array[FixedArray[Int32]],
   want_dist : Array[FixedArray[Double]],
   leaf_size~ : Int32 = 16,
+  relative_tolerance~ : Double = 1.0e-12,
 ) -> Unit raise Error {
   let tree = @kdtree.KdTree::new(pts, leaf_size~)
   let got = tree.knn_many(queries, k, metric~, upper_bound~)
@@ -58,7 +61,7 @@ fn check_knn_many(
   assert_eq(got.length(), want_idx.length())
   assert_eq(got.length(), want_dist.length())
   for i, row in got {
-    assert_scipy_neighbors(row, want_idx[i], want_dist[i])
+    assert_scipy_neighbors(row, want_idx[i], want_dist[i], relative_tolerance~)
     assert_eq(
       row,
       tree.knn(queries[i], k, metric~, upper_bound~),
@@ -112,8 +115,9 @@ fn check_pairs(
   r : Double,
   metric : @kdtree.Metric,
   want : FixedArray[Int32],
+  leaf_size~ : Int32 = 16,
 ) -> Unit raise Error {
-  let tree = @kdtree.KdTree::new(pts)
+  let tree = @kdtree.KdTree::new(pts, leaf_size~)
   let got = tree.pairs_within(r, metric~)
   assert_eq(got.length() * 2, want.length())
   for k in 0..<got.length() {

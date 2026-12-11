@@ -75,6 +75,7 @@ pub fn KdTree::within_radius(
   check_radius_arg(r)
   let out : Array[Int32] = []
   if self.points.n > 0 {
+    let metric = metric.for_radius(r)
     self.radius_search(q, metric.reduce(r), metric, out)
   }
   out.sort()
