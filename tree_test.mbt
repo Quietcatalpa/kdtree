@@ -144,3 +144,61 @@ test "argument errors" {
   }
   inspect(r2, content="BadArgument")
 }
+
+///|
+test "build and query 100000 collinear points" {
+  let points = @kdtree.Points::from_rows(
+    Array::makei(100_000, i => [i.to_double(), 7.0]),
+  )
+  let tree = @kdtree.KdTree::new(points, leaf_size=1)
+  assert_eq(tree.node_count(), 199_999)
+  let q : FixedArray[Double] = [50_000.0, 7.0]
+  assert_eq(tree.knn(q, 3).map(nb => (nb.index, nb.distance)), [
+    (50_000, 0.0),
+    (49_999, 1.0),
+    (50_001, 1.0),
+  ])
+  assert_eq(tree.within_radius(q, 1.0), [49_999, 50_000, 50_001])
+  assert_eq(tree.within_box([49_999.0, 7.0], [50_001.0, 7.0]), [
+    49_999, 50_000, 50_001,
+  ])
+}
+
+///|
+test "build and query 100000 coincident points" {
+  let points = @kdtree.Points::from_rows(Array::make(100_000, [1.0, 2.0]))
+  let tree = @kdtree.KdTree::new(points, leaf_size=1)
+  assert_eq(tree.node_count(), 1)
+  assert_eq(tree.depth(), 1)
+  assert_eq(tree.knn([1.0, 2.0], 3).map(nb => (nb.index, nb.distance)), [
+    (0, 0.0),
+    (1, 0.0),
+    (2, 0.0),
+  ])
+  assert_eq(tree.count_within([1.0, 2.0], 0.0), 100_000)
+}
+
+///|
+test "build and traverse a tree with 1000 levels" {
+  // Quadrupling the coordinate puts only the largest point to the right
+  // of every cut. The smallest coordinate is reached along the spine.
+  let mut coordinate = 1.0e-300
+  let points = @kdtree.Points::from_rows(
+    Array::makei(1000, _ => {
+      let row = [coordinate]
+      coordinate = coordinate * 4.0
+      row
+    }),
+  )
+  let tree = @kdtree.KdTree::new(points, leaf_size=1)
+  assert_eq(tree.depth(), 1000)
+  assert_eq(tree.node_count(), 1999)
+  let q : FixedArray[Double] = [0.0]
+  let metric = @kdtree.Metric::Chebyshev
+  let (got, stats) = tree.knn_with_stats(q, 3, metric~)
+  assert_eq(got, @kdtree.brute_knn(points, q, 3, metric~))
+  assert_eq(stats.nodes_visited, 1002)
+  assert_eq(stats.distance_evals, 3)
+  assert_eq(tree.within_radius(q, 1.0e-300, metric~), [0])
+  assert_eq(tree.within_box(q, [1.0e-300]), [0])
+}

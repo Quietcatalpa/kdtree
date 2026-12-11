@@ -12,7 +12,7 @@ priv struct Node {
   /// Splitting dimension, or -1 for a leaf.
   split_dim : Int32
   left : Int32
-  right : Int32
+  mut right : Int32
   /// Tight bounding box of the node's points.
   lo : FixedArray[Double]
   hi : FixedArray[Double]
@@ -53,12 +53,15 @@ fn KdTree::bounds(
 }
 
 ///|
-fn KdTree::build(self : KdTree, start : Int32, end : Int32) -> Int32 {
-  let (lo, hi) = self.bounds(start, end)
-  let id = self.nodes.length()
-  self.nodes.push({ start, end, split_dim: -1, left: -1, right: -1, lo, hi, })
+fn KdTree::partition(
+  self : KdTree,
+  start : Int32,
+  end : Int32,
+  lo : FixedArray[Double],
+  hi : FixedArray[Double],
+) -> (Int32, Int32)? {
   if end - start <= self.leaf_size {
-    return id
+    return None
   }
   // widest side of the box
   let mut dim = 0
@@ -71,7 +74,7 @@ fn KdTree::build(self : KdTree, start : Int32, end : Int32) -> Int32 {
   }
   if width <= 0.0 {
     // all points coincide: keep them in one leaf
-    return id
+    return None
   }
   let split = 0.5 * (lo[dim] + hi[dim])
   // partition: coordinate < split to the left
@@ -111,10 +114,30 @@ fn KdTree::build(self : KdTree, start : Int32, end : Int32) -> Int32 {
     self.index[best] = t
     mid = end - 1
   }
-  let left = self.build(start, mid)
-  let right = self.build(mid, end)
-  self.nodes[id] = { start, end, split_dim: dim, left, right, lo, hi, }
-  id
+  Some((dim, mid))
+}
+
+///|
+fn KdTree::build(self : KdTree) -> Unit {
+  let stack : Array[(Int32, Int32, Int32?)] = [(0, self.points.n, None)]
+  while stack.pop() is Some((start, end, right_of)) {
+    let id = self.nodes.length()
+    if right_of is Some(parent) {
+      self.nodes[parent].right = id
+    }
+    let (lo, hi) = self.bounds(start, end)
+    let node = match self.partition(start, end, lo, hi) {
+      None => { start, end, split_dim: -1, left: -1, right: -1, lo, hi, }
+      Some((dim, mid)) => {
+        // In preorder the left child is next. Link the right child once
+        // its position is known after building the entire left subtree.
+        stack.push((mid, end, Some(id)))
+        stack.push((start, mid, None))
+        { start, end, split_dim: dim, left: id + 1, right: -1, lo, hi, }
+      }
+    }
+    self.nodes.push(node)
+  }
 }
 
 ///|
@@ -134,7 +157,7 @@ pub fn KdTree::new(
     nodes: [],
   }
   if points.n > 0 {
-    ignore(t.build(0, points.n))
+    t.build()
   }
   t
 }
@@ -148,21 +171,22 @@ pub fn KdTree::node_count(self : KdTree) -> Int32 {
 ///|
 /// Depth of the deepest leaf (a single leaf has depth 1).
 pub fn KdTree::depth(self : KdTree) -> Int32 {
-  fn go(t : KdTree, id : Int32) -> Int32 {
-    let nd = t.nodes[id]
-    if nd.split_dim < 0 {
-      1
-    } else {
-      let a = go(t, nd.left)
-      let b = go(t, nd.right)
-      1 + (if a > b { a } else { b })
+  if self.nodes.is_empty() {
+    return 0
+  }
+  let stack = [(0, 1)]
+  let mut deepest = 0
+  while stack.pop() is Some((id, level)) {
+    if level > deepest {
+      deepest = level
+    }
+    let nd = self.nodes[id]
+    if nd.split_dim >= 0 {
+      stack.push((nd.right, level + 1))
+      stack.push((nd.left, level + 1))
     }
   }
-  if self.nodes.length() == 0 {
-    0
-  } else {
-    go(self, 0)
-  }
+  deepest
 }
 
 ///|
@@ -233,44 +257,46 @@ fn Best::insert(self : Best, d : Double, i : Int32) -> Unit {
 }
 
 ///|
-fn KdTree::knn_visit(
+fn KdTree::knn_search(
   self : KdTree,
-  id : Int32,
   q : FixedArray[Double],
   metric : Metric,
   bound : Double,
   best : Best,
   stats : SearchStats,
 ) -> Unit {
-  stats.nodes_visited = stats.nodes_visited + 1
-  let nd = self.nodes[id]
-  if nd.split_dim < 0 {
-    for p in nd.start..<nd.end {
-      let i = self.index[p]
-      stats.distance_evals = stats.distance_evals + 1
-      let d = self.points.reduced_to(i, q, metric)
-      if d < bound && best.accepts(d, i) {
-        best.insert(d, i)
+  // Always enter the root. Recheck each pending child against the current
+  // best candidates, which may have improved while visiting its sibling.
+  let stack = [(0, @double.neg_infinity)]
+  while stack.pop() is Some((id, distance)) {
+    if distance >= bound {
+      continue
+    }
+    if best.full() && distance > best.dist[best.dist.length() - 1] {
+      continue
+    }
+    stats.nodes_visited = stats.nodes_visited + 1
+    let nd = self.nodes[id]
+    if nd.split_dim < 0 {
+      for p in nd.start..<nd.end {
+        let i = self.index[p]
+        stats.distance_evals = stats.distance_evals + 1
+        let d = self.points.reduced_to(i, q, metric)
+        if d < bound && best.accepts(d, i) {
+          best.insert(d, i)
+        }
+      }
+    } else {
+      let dl = self.box_reduced(nd.left, q, metric)
+      let dr = self.box_reduced(nd.right, q, metric)
+      if dl <= dr {
+        stack.push((nd.right, dr))
+        stack.push((nd.left, dl))
+      } else {
+        stack.push((nd.left, dl))
+        stack.push((nd.right, dr))
       }
     }
-    return
-  }
-  let dl = self.box_reduced(nd.left, q, metric)
-  let dr = self.box_reduced(nd.right, q, metric)
-  let (first, d1, second, d2) = if dl <= dr {
-    (nd.left, dl, nd.right, dr)
-  } else {
-    (nd.right, dr, nd.left, dl)
-  }
-  for pair in [(first, d1), (second, d2)] {
-    let (child, dc) = pair
-    if dc >= bound {
-      continue
-    }
-    if best.full() && dc > best.dist[best.dist.length() - 1] {
-      continue
-    }
-    self.knn_visit(child, q, metric, bound, best, stats)
   }
 }
 
@@ -342,7 +368,7 @@ pub fn KdTree::knn_with_stats(
     } else {
       metric.reduce(upper_bound)
     }
-    self.knn_visit(0, q, metric, bound, best, stats)
+    self.knn_search(q, metric, bound, best, stats)
   }
   let found = Array::makei(best.dist.length(), r => {
     index: best.idx[r],

@@ -26,7 +26,7 @@ let tree = @kdtree.KdTree::new(pts)
 for nb in tree.knn([116.0, 39.5], 2) { println("index \{nb.index}  distance \{nb.distance}") }
 ```
 
-Output (real, from the test suite):
+The example prints the following:
 
 ```
 index 0  distance 0.565685424949241
@@ -78,7 +78,7 @@ for the full usage.
 
 ### Example program
 
-`moon run examples/knn_classify` classifies 200 held-out points of two interleaved half-moons by a
+`moon run --frozen examples/knn_classify` classifies 200 held-out points of two interleaved half-moons by a
 majority vote of their k nearest training points:
 
 ```
@@ -92,8 +92,9 @@ k = 15: accuracy 0.98  confusion [99, 1] [3, 97]
 | Call | Returns |
 |---|---|
 | `Points::from_rows(rows)` | validated point set (equal dimensions, finite coordinates) |
-| `KdTree::new(points, leaf_size=16)` | the tree |
-| `tree.knn(q, k, metric=Euclidean, upper_bound=inf)` | up to `k` `Neighbor { index, distance }`, nearest first |
+| `KdTree::new(points, leaf_size=16)` | the tree, built with an explicit stack |
+| `tree.node_count()`, `tree.depth()` | total nodes and deepest leaf level (0 for an empty tree) |
+| `tree.knn(q, k, metric=Euclidean, upper_bound=inf)` | up to `k` `Neighbor { index, distance }` strictly within the bound, nearest first |
 | `tree.knn_many(queries, k, metric=Euclidean, upper_bound=inf)` | an array of `knn` results in query order |
 | `tree.knn_with_stats(q, k, ...)` | the same plus `SearchStats { nodes_visited, distance_evals }` |
 | `tree.within_radius(q, r, metric=Euclidean)` | indices with distance `<= r`, ascending |
@@ -113,44 +114,48 @@ bound, negative radius, `lo > hi`, `leaf_size < 1`).
 ## How it works
 
 * **Construction (sliding midpoint).** Each node is cut at the middle of the widest side of its
-  points' bounding box. If that leaves one side empty, the cut slides to the nearest point, so
-  every node shrinks and long thin boxes cannot pile up (Maneewongvatana and Mount 1999; this is
-  also SciPy's rule). Leaves hold at most `leaf_size` points; coincident points share one leaf.
-* **Search.** A query walks the tree depth first, nearer child first, and skips any subtree whose
-  bounding box is already farther than the current k-th best candidate. Distances are compared in
-  "reduced" form (sum of squares for L2) and the square root is taken once at the end.
+  points' bounding box. If that leaves one side empty, the cut slides to an extreme point so each
+  child is smaller (Maneewongvatana and Mount 1999). An explicit stack builds nodes in preorder.
+  Leaves hold at most `leaf_size` points unless all points in a leaf coincide.
+* **Search.** Queries use an explicit stack. k-NN visits the nearer child first and skips subtrees
+  whose bounding box is farther than the current k-th best candidate. It compares reduced
+  distances (sum of squares for L2) and takes square roots for the returned neighbours.
 * **Range queries** also report a whole subtree at once when its box lies entirely inside the
   query region.
 
-How much work the tree saves — 20 000 uniform random points, 5 nearest neighbours, averaged over
-200 queries (a brute-force search computes 20 000 distances):
+The table shows mean work over 200 k-NN queries with 20,000 uniform points and k = 5. Each
+dimension starts with seed 11 from `stats_test.mbt` and samples coordinates in `[-5, 5)`.
+Brute-force search computes 20,000 distances per query.
 
 | dimension | distances computed | nodes visited |
 |---|---|---|
-| 2 | 27 | 16 |
-| 3 | 55 | 25 |
-| 5 | 166 | 65 |
-| 8 | 776 | 238 |
+| 2 | 27.27 | 16.25 |
+| 3 | 57.615 | 25.365 |
+| 5 | 173.06 | 66.005 |
+| 8 | 804.675 | 255.39 |
 
 The growth with dimension is the curse of dimensionality: k-d trees shine in low dimensions; for
 hundreds of dimensions use an approximate index.
 
 ## How it is verified
 
-* **Against SciPy 1.15.3 `cKDTree`** (`tools/gen_golden.py` → `testdata/golden/*.json` →
-  `golden_gen_test.mbt`, 456 tests): four point sets (500 uniform 2-D points, 300 Gaussian 5-D
-  points, 400 points in four 3-D clusters, 200 points on a line), 8 query points each, k = 1, 5, 17
-  and a radius query under p = 1, 2, ∞, plus `query_pairs`. The 60 batch tests use
-  `query(X, k)` and `query_ball_point(X, r)`, include a finite k-NN upper bound, and compare each
-  row to its single-point counterpart. Neighbour indices and radius/pair results match SciPy in
-  order. Distances agree to a relative tolerance of 1e-12 (floating-point rounding can differ).
-* **Against the exhaustive search**, on random point sets including integer grids full of exact
-  ties and duplicate points: more than 2 000 k-NN queries and 1 200 radius/box queries over all
-  metrics and several leaf sizes. Batch tests additionally compare 2 592 k-NN and 864 radius
-  results with both single-point queries and exhaustive search under all three metrics and leaf
-  sizes 1, 4, 8 and 16. Indices, ordering and distances match exactly.
+* **SciPy 1.15.3 `cKDTree`** provides 466 golden tests generated by `tools/gen_golden.py` as JSON
+  and MoonBit literals. The 456 tests on uniform, Gaussian, clustered and collinear data include
+  single and batch k-NN and radius queries, a finite k-NN upper bound, and `query_pairs`.
+  Ten more tests cover a seeded integer grid with duplicates at leaf sizes 1, 4 and 32, including
+  rectangular queries checked with Chebyshev balls on scaled coordinates. The grid's k-NN
+  reference sorts equal-distance candidates by index before taking the first k. Indices match
+  exactly in order, and distances agree to a relative tolerance of 1e-12.
+* **Exhaustive search** checks 2,700 k-NN, 900 radius and 300 box queries on random point sets,
+  including integer grids and duplicate points, across all metrics and several leaf sizes.
+  Batch tests also compare 2,592 k-NN and 864 radius results with single queries and exhaustive
+  search at leaf sizes 1, 4, 8 and 16. Indices, ordering and distances match exactly.
+* **Tree layout and depth** tests compare every node and the point permutation with the former
+  recursive builder on 60 seeded cases at four leaf sizes, plus two cases that exercise the
+  sliding fallback. Stress tests build and query separate sets of 100,000 collinear points and
+  100,000 coincident points, and traverse a tree with 1,000 levels.
 
-`moon test --frozen` reports 481 passing tests.
+`moon test --frozen` reports 496 passing tests.
 
 ```bash
 python -m pip install -r tools/requirements.txt   # only to regenerate golden data
@@ -167,13 +172,14 @@ moon test --frozen
 
 ## Known limitations
 
-* **Ties.** Points at exactly the same distance are returned by increasing index. SciPy leaves
-  their order unspecified, so with exact ties the order can differ from SciPy (the set is the same).
+* **Ties.** Points at exactly the same distance are returned by increasing index. With SciPy's
+  unspecified tie order, the order and the selection at the k-th rank can differ.
 * **Padding.** When fewer than `k` points exist (or lie within `upper_bound`), `knn` returns fewer
   results; SciPy instead pads with distance `inf` and index `n`.
-* **Recursion depth.** Construction and search are recursive. Sliding-midpoint trees are shallow
-  on ordinary data (depth 13–14 for 20 000 random points), but adversarial inputs such as points
-  whose spacing grows exponentially can make the tree as deep as the number of points.
+* **Unbalanced trees.** Exponentially spaced points can produce a tree whose depth grows with
+  the number of points. Construction, queries and depth reporting use explicit stacks with
+  auxiliary storage proportional to depth in the worst case. Repeatedly peeling off a single
+  point during construction can take quadratic time for a fixed dimension.
 
 ## Development notes
 
@@ -183,9 +189,10 @@ author's, and every result is checked by the tests above.
 
 ## References
 
-* SciPy 1.15.3, `scipy.spatial.cKDTree` — reference implementation for the golden tests,
-  including `query` and `query_ball_point` for batches (BSD-3-Clause).
-* NumPy 2.2.6 — seeded random point sets and query coordinates for the golden data (BSD-3-Clause).
+* SciPy 1.15.3, `scipy.spatial.cKDTree` — reference for the golden tests, including
+  `query_ball_point` on scaled coordinates for rectangular queries (BSD-3-Clause).
+* NumPy 2.2.6 — seeded random point sets and query coordinates for the golden data, including
+  the synthetic integer grid with duplicates (BSD-3-Clause).
 * J. L. Bentley (1975), "Multidimensional binary search trees used for associative searching",
   *Communications of the ACM* 18(9).
 * J. H. Friedman, J. L. Bentley, R. A. Finkel (1977), "An algorithm for finding best matches in

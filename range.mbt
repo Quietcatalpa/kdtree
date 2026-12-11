@@ -30,33 +30,35 @@ fn KdTree::collect_all(self : KdTree, id : Int32, out : Array[Int32]) -> Unit {
 }
 
 ///|
-fn KdTree::radius_visit(
+fn KdTree::radius_search(
   self : KdTree,
-  id : Int32,
   q : FixedArray[Double],
   rr : Double,
   metric : Metric,
   out : Array[Int32],
 ) -> Unit {
-  if self.box_reduced(id, q, metric) > rr {
-    return
-  }
-  if self.box_far_reduced(id, q, metric) <= rr {
-    // every corner is within reach, so every point is
-    self.collect_all(id, out)
-    return
-  }
-  let nd = self.nodes[id]
-  if nd.split_dim < 0 {
-    for p in nd.start..<nd.end {
-      let i = self.index[p]
-      if self.points.reduced_to(i, q, metric) <= rr {
-        out.push(i)
-      }
+  let stack = [0]
+  while stack.pop() is Some(id) {
+    if self.box_reduced(id, q, metric) > rr {
+      continue
     }
-  } else {
-    self.radius_visit(nd.left, q, rr, metric, out)
-    self.radius_visit(nd.right, q, rr, metric, out)
+    if self.box_far_reduced(id, q, metric) <= rr {
+      // every corner is within reach, so every point is
+      self.collect_all(id, out)
+      continue
+    }
+    let nd = self.nodes[id]
+    if nd.split_dim < 0 {
+      for p in nd.start..<nd.end {
+        let i = self.index[p]
+        if self.points.reduced_to(i, q, metric) <= rr {
+          out.push(i)
+        }
+      }
+    } else {
+      stack.push(nd.right)
+      stack.push(nd.left)
+    }
   }
 }
 
@@ -73,7 +75,7 @@ pub fn KdTree::within_radius(
   check_radius_arg(r)
   let out : Array[Int32] = []
   if self.points.n > 0 {
-    self.radius_visit(0, q, metric.reduce(r), metric, out)
+    self.radius_search(q, metric.reduce(r), metric, out)
   }
   out.sort()
   out
@@ -102,45 +104,47 @@ fn check_radius_arg(r : Double) -> Unit raise KdError {
 }
 
 ///|
-fn KdTree::box_visit(
+fn KdTree::box_search(
   self : KdTree,
-  id : Int32,
   lo : FixedArray[Double],
   hi : FixedArray[Double],
   out : Array[Int32],
 ) -> Unit {
-  let nd = self.nodes[id]
-  let mut inside = true
-  for j in 0..<self.points.dim {
-    if nd.hi[j] < lo[j] || nd.lo[j] > hi[j] {
-      return
+  let stack = [0]
+  visit~: while stack.pop() is Some(id) {
+    let nd = self.nodes[id]
+    let mut inside = true
+    for j in 0..<self.points.dim {
+      if nd.hi[j] < lo[j] || nd.lo[j] > hi[j] {
+        continue visit~
+      }
+      if nd.lo[j] < lo[j] || nd.hi[j] > hi[j] {
+        inside = false
+      }
     }
-    if nd.lo[j] < lo[j] || nd.hi[j] > hi[j] {
-      inside = false
+    if inside {
+      self.collect_all(id, out)
+      continue visit~
     }
-  }
-  if inside {
-    self.collect_all(id, out)
-    return
-  }
-  if nd.split_dim < 0 {
-    for p in nd.start..<nd.end {
-      let i = self.index[p]
-      let mut ok = true
-      for j in 0..<self.points.dim {
-        let v = self.points.at(i, j)
-        if v < lo[j] || v > hi[j] {
-          ok = false
-          break
+    if nd.split_dim < 0 {
+      for p in nd.start..<nd.end {
+        let i = self.index[p]
+        let mut ok = true
+        for j in 0..<self.points.dim {
+          let v = self.points.at(i, j)
+          if v < lo[j] || v > hi[j] {
+            ok = false
+            break
+          }
+        }
+        if ok {
+          out.push(i)
         }
       }
-      if ok {
-        out.push(i)
-      }
+    } else {
+      stack.push(nd.right)
+      stack.push(nd.left)
     }
-  } else {
-    self.box_visit(nd.left, lo, hi, out)
-    self.box_visit(nd.right, lo, hi, out)
   }
 }
 
@@ -161,7 +165,7 @@ pub fn KdTree::within_box(
   }
   let out : Array[Int32] = []
   if self.points.n > 0 {
-    self.box_visit(0, lo, hi, out)
+    self.box_search(lo, hi, out)
   }
   out.sort()
   out

@@ -50,8 +50,9 @@ fn check_knn_many(
   upper_bound : Double,
   want_idx : Array[FixedArray[Int32]],
   want_dist : Array[FixedArray[Double]],
+  leaf_size~ : Int32 = 16,
 ) -> Unit raise Error {
-  let tree = @kdtree.KdTree::new(pts)
+  let tree = @kdtree.KdTree::new(pts, leaf_size~)
   let got = tree.knn_many(queries, k, metric~, upper_bound~)
   assert_eq(got.length(), queries.length())
   assert_eq(got.length(), want_idx.length())
@@ -73,14 +74,34 @@ fn check_radius_many(
   r : Double,
   metric : @kdtree.Metric,
   want : Array[FixedArray[Int32]],
+  leaf_size~ : Int32 = 16,
 ) -> Unit raise Error {
-  let tree = @kdtree.KdTree::new(pts)
+  let tree = @kdtree.KdTree::new(pts, leaf_size~)
   let got = tree.radius_many(queries, r, metric~)
   assert_eq(got.length(), queries.length())
   assert_eq(got.length(), want.length())
   for i, row in got {
     assert_eq(FixedArray::from_array(row), want[i], msg="query \{i}")
     assert_eq(row, tree.within_radius(queries[i], r, metric~), msg="query \{i}")
+  }
+}
+
+///|
+fn check_boxes(
+  pts : @kdtree.Points,
+  queries : Array[FixedArray[Double]],
+  half_widths : FixedArray[Double],
+  want : Array[FixedArray[Int32]],
+  leaf_size~ : Int32,
+) -> Unit raise Error {
+  let tree = @kdtree.KdTree::new(pts, leaf_size~)
+  assert_eq(queries.length(), want.length())
+  for i, q in queries {
+    let lo = FixedArray::makei(q.length(), j => q[j] - half_widths[j])
+    let hi = FixedArray::makei(q.length(), j => q[j] + half_widths[j])
+    let got = tree.within_box(lo, hi)
+    assert_eq(FixedArray::from_array(got), want[i], msg="query \{i}")
+    assert_eq(got, @kdtree.brute_box(pts, lo, hi), msg="query \{i}")
   }
 }
 
