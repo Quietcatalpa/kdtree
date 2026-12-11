@@ -306,16 +306,30 @@ def write_distance_goldens():
     """
     points = [[0, 0], [3, 4], [-3, 4], [6, 8], [0, 0], [1, 0], [0, 2], [0, 4]]
     queries = [[0, 0], [3, 4], [8, 8]]
-    tree = cKDTree(points)
-    k = tree.n
+    overflow_points = [[-7, -7], [3, 4], [-3, 4], [6, 7], [0, 0], [0, 0], [1, 0], [0, 2]]
+    overflow_queries = [[0, 0], [3, 4], [7, 7]]
+    cases = [
+        ("small", -650, points, queries),
+        ("unit", 0, points, queries),
+        ("large", 650, points, queries),
+        ("overflow", 1021, overflow_points, overflow_queries),
+    ]
     leaf_sizes = [1, 4, 32]
     payload = dict(scipy=scipy.__version__, leaf_sizes=leaf_sizes, cases={})
     body = []
     count = 0
-    for name, exponent in [("small", -650), ("unit", 0), ("large", 650)]:
+    for name, exponent, points, queries in cases:
         def rescale_rows(rows):
             return [[math.ldexp(value, exponent) for value in row] for row in rows]
 
+        def rescale_distance(value):
+            try:
+                return math.ldexp(value, exponent)
+            except OverflowError:
+                return math.inf
+
+        tree = cKDTree(points)
+        k = tree.n + 1 if name == "overflow" else tree.n
         scaled_points = rescale_rows(points)
         scaled_queries = rescale_rows(queries)
         case = dict(scale_exponent=exponent, points=scaled_points, queries=scaled_queries, metrics={})
@@ -337,10 +351,19 @@ fn distance_queries_{name}() -> Array[FixedArray[Double]] {{
             inside = tree.query_ball_point(queries, radius, p=p, return_sorted=True).tolist()
             pairs = sorted(tree.query_pairs(radius, p=p))
             bound = math.ldexp(radius, exponent)
-            distances = rescale_rows(distances)
+            distances = [[rescale_distance(d) for d in row] for row in distances]
+            if name == "overflow":
+                # After rescaling, distinct distances can tie at infinity.
+                # Keep the original point IDs from the unit-scale SciPy query.
+                for i, (dist, ids) in enumerate(zip(distances, indices, strict=True)):
+                    ordered = sorted(zip(dist, ids, strict=True))
+                    distances[i], indices[i] = map(list, zip(*ordered, strict=True))
             bounded_distances = rescale_rows(bounded_distances)
             case["metrics"][metric] = dict(
-                p=str(p), bound=bound, knn=dict(i=indices, d=distances),
+                p=str(p), bound=bound,
+                knn=dict(i=indices, d=[
+                    ["Infinity" if math.isinf(d) else d for d in row] for row in distances
+                ]),
                 bounded_knn=dict(i=bounded_indices, d=bounded_distances),
                 radius_indices=inside, pairs=pairs,
             )
@@ -367,7 +390,7 @@ test "golden distance {name} {metric} strict k-NN and inclusive radius and pairs
     path = ROOT / "golden_distance_gen_test.mbt"
     path.write_text(HEADER + "".join(body), encoding="utf-8", newline="\n")
     (GOLDEN / "distance_scales.json").write_text(
-        json.dumps(payload) + "\n", encoding="utf-8", newline="\n",
+        json.dumps(payload, allow_nan=False) + "\n", encoding="utf-8", newline="\n",
     )
     print("wrote", path.relative_to(ROOT), f"({count} golden tests)")
     return count

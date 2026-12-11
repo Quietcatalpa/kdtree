@@ -264,9 +264,10 @@ fn KdTree::knn_search(
 ) -> Unit {
   // Always enter the root. Recheck each pending child against the current
   // best candidates, which may have improved while visiting its sibling.
+  let bounded = !bound.is_inf()
   let stack = [(0, @double.neg_infinity)]
   while stack.pop() is Some((id, distance)) {
-    if distance >= bound {
+    if bounded && distance >= bound {
       continue
     }
     if best.full() && distance > best.dist[best.dist.length() - 1] {
@@ -279,7 +280,7 @@ fn KdTree::knn_search(
         let i = self.index[p]
         stats.distance_evals = stats.distance_evals + 1
         let d = self.points.distance_to(i, q, metric)
-        if d < bound && best.accepts(d, i) {
+        if (!bounded || d < bound) && best.accepts(d, i) {
           best.insert(d, i)
         }
       }
@@ -300,8 +301,8 @@ fn KdTree::knn_search(
 ///|
 /// The `k` nearest points to `q`, nearest first; ties are broken by the
 /// smaller index (SciPy leaves the order of tied points unspecified).
-/// Only points strictly closer than `upper_bound` are returned, so the
-/// result can be shorter than `k` (SciPy pads it with infinities instead).
+/// A finite `upper_bound` is exclusive. The default infinite bound also
+/// returns points whose distances overflow to infinity.
 pub fn KdTree::knn(
   self : KdTree,
   q : FixedArray[Double],

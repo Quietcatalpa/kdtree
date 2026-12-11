@@ -68,9 +68,11 @@ CLI 依次输出 `Library`、`Depot` 和 `Market`，距离分别为 `1`、`3` �
 完整输出见 [`expected_output.txt`](expected_output.txt)。
 
 The example passes when the script exits with status 0 and prints the following line.
+A comparison treats LF and CRLF line endings equivalently.
 A mismatch prints the differences and exits with a nonzero status.
 
 脚本退出码为 0 并打印下列一行即为通过。输出不一致时，脚本会打印差异并以非零状态退出。
+比较时，LF 与 CRLF 换行符视为等价。
 
 ```text
 OK: output matches expected_output.txt

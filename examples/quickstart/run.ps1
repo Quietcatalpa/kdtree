@@ -15,8 +15,8 @@ try {
         exit $moon.ExitCode
     }
 
-    $expected = [System.IO.File]::ReadAllText($expectedPath)
-    $actual = [System.IO.File]::ReadAllText($actualPath)
+    $expected = [System.IO.File]::ReadAllText($expectedPath).Replace("`r`n", "`n")
+    $actual = [System.IO.File]::ReadAllText($actualPath).Replace("`r`n", "`n")
     if ([string]::Equals($expected, $actual, [StringComparison]::Ordinal)) {
         Write-Output 'OK: output matches expected_output.txt'
         exit 0

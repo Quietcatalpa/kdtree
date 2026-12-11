@@ -57,18 +57,32 @@ fn scaled_euclidean(
 
 ///|
 #inline
-fn Metric::distance_by(
-  self : Metric,
+fn euclidean_by(dim : Int32, diff : (Int32) -> Double) -> Double {
+  // Find the first nonzero difference before squaring. True zero takes
+  // one pass, and tiny nonzero differences can still trigger scaling.
+  for j in 0..<dim {
+    let x = diff(j)
+    if x != 0.0 {
+      let mut sum = x * x
+      for l in (j + 1)..<dim {
+        let y = diff(l)
+        sum += y * y
+      }
+      if sum >= 0x1.0p-900 && sum <= 0x1.0p900 {
+        return sum.sqrt()
+      }
+      return finish_euclidean(sum, dim, diff)
+    }
+  }
+  0.0
+}
+
+///|
+fn finish_euclidean(
+  sum : Double,
   dim : Int32,
   diff : (Int32) -> Double,
 ) -> Double {
-  let mut sum = 0.0
-  for j in 0..<dim {
-    sum = self.accumulate(sum, diff(j))
-  }
-  if self != Euclidean {
-    return sum
-  }
   // Scale by exact powers of two before squaring at either end of the range.
   // Keep the three ranges ordered across rounding at the cutoffs, so that
   // the distances to the box corners still bound every point in the box.
@@ -89,6 +103,23 @@ fn Metric::distance_by(
   } else {
     sum.sqrt()
   }
+}
+
+///|
+#inline
+fn Metric::distance_by(
+  self : Metric,
+  dim : Int32,
+  diff : (Int32) -> Double,
+) -> Double {
+  if self == Euclidean {
+    return euclidean_by(dim, diff)
+  }
+  let mut sum = 0.0
+  for j in 0..<dim {
+    sum = self.accumulate(sum, diff(j))
+  }
+  sum
 }
 
 ///|

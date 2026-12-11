@@ -135,19 +135,22 @@ test "JSON boxes and pairs report their bounds, matches and total search work" {
 
 ///|
 test "JSON supports infinite radius and empty pair results" {
-  let radius = run_json("x\n0\n1e200", ["--query", "0", "--radius", "inf"])
+  let radius = run_json("x,y\n0,0\n1e200,0\n1.5e308,1.5e308", [
+    "--query", "0,0", "--radius", "inf",
+  ])
   let want : Json = {
     "mode": "radius",
-    "columns": ["x"],
-    "point_count": 2,
+    "columns": ["x", "y"],
+    "point_count": 3,
     "metric": "l2",
     "radius": "Infinity",
     "queries": [
       {
-        "query": [0],
+        "query": [0, 0],
         "neighbors": [
           { "index": 0, "label": "0", "distance": 0 },
           { "index": 1, "label": "1", "distance": 1.0e200 },
+          { "index": 2, "label": "2", "distance": "Infinity" },
         ],
         "stats": { "nodes_visited": 1, "distance_evals": 0 },
       },
@@ -165,6 +168,31 @@ test "JSON supports infinite radius and empty pair results" {
     "stats": { "nodes_visited": 0, "distance_evals": 0 },
   }
   assert_eq(pairs, want_pairs)
+}
+
+///|
+test "JSON nearest includes a point whose distance overflows Double" {
+  let got = run_json("x,y\n1.5e308,1.5e308\n3,4", [
+    "--query", "0,0", "--k", "3", "--leaf-size", "1",
+  ])
+  let want : Json = {
+    "mode": "nearest",
+    "columns": ["x", "y"],
+    "point_count": 2,
+    "metric": "l2",
+    "k": 3,
+    "queries": [
+      {
+        "query": [0, 0],
+        "neighbors": [
+          { "index": 1, "label": "1", "distance": 5 },
+          { "index": 0, "label": "0", "distance": "Infinity" },
+        ],
+        "stats": { "nodes_visited": 3, "distance_evals": 2 },
+      },
+    ],
+  }
+  assert_eq(got, want)
 }
 
 ///|

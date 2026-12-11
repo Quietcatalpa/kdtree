@@ -135,6 +135,12 @@ pair indices are sorted lexicographically with the smaller index first in each p
 result arrays are `[]`. Distances use the selected metric at full floating-point precision.
 JSON represents an infinite radius or a distance that overflows `Double` as the string
 `"Infinity"`.
+For example, a query at `(0, 0)` returns this entry for the first input point at
+`(1.5e308, 1.5e308)` when using the default L2 metric.
+
+```json
+{"index":0,"label":"0","distance":"Infinity"}
+```
 
 `stats.nodes_visited` counts nodes entered after pruning. `stats.distance_evals` counts point
 distance calculations during the search. A subtree accepted in full contributes one node and
@@ -174,7 +180,7 @@ k = 15: accuracy 0.98  confusion [99, 1] [3, 97]
 | `Points::from_rows(rows)` | validated point set with equal row lengths and finite coordinates, or a zero-dimensional point set for `[]` |
 | `KdTree::new(points, leaf_size=16)` | the tree, with zero nodes for an empty point set |
 | `tree.node_count()`, `tree.depth()` | total nodes and deepest leaf level (0 for an empty tree) |
-| `tree.knn(q, k, metric=Euclidean, upper_bound=inf)` | up to `k` `Neighbor { index, distance }` with `distance < upper_bound`, ordered by returned distance then index. Requires `k >= 1` |
+| `tree.knn(q, k, metric=Euclidean, upper_bound=inf)` | up to `k` `Neighbor { index, distance }`, ordered by returned distance then index. A finite bound requires `distance < upper_bound`. The default infinite bound includes overflowing distances. Requires `k >= 1` |
 | `tree.knn_many(queries, k, metric=Euclidean, upper_bound=inf)` | an array of `knn` results in query order |
 | `tree.knn_with_stats(q, k, ...)` | the same plus `SearchStats { nodes_visited, distance_evals }` |
 | `tree.within_radius(q, r, metric=Euclidean)` | indices with distance `<= r`, ascending. At `r = 0`, returns exact coordinate matches |
@@ -194,10 +200,10 @@ for every row, and return an empty array for an empty batch with valid parameter
 
 For an empty tree, use `[]` as the query point and as each box corner. Valid searches return
 empty results, and counts and search statistics return zero. A nonempty query vector or box
-corner on this tree raises `DimensionMismatch`. When `k` exceeds the point count, k-NN returns
-every point within the upper bound. Bounds compare distances at `Double` precision. A zero-radius
-query includes a point at the query coordinates and all its duplicates. Coordinates `-0.0` and
-`0.0` compare equal.
+corner on this tree raises `DimensionMismatch`. When `k` exceeds the point count, unbounded k-NN
+returns every point. Overflowing distances are `inf` and tie by index. Bounds compare distances
+at `Double` precision. A zero-radius query includes a point at the query coordinates and all its
+duplicates. Coordinates `-0.0` and `0.0` compare equal.
 
 `KdError::NotFinite` reports NaN or either infinity in a point row, query point or box corner.
 `KdError::DimensionMismatch` reports a row or query dimension mismatch.
@@ -211,9 +217,11 @@ inverted boxes and `leaf_size < 1`.
   child is smaller (Maneewongvatana and Mount 1999). An explicit stack builds nodes in preorder.
   Leaves hold at most `leaf_size` points unless all points in a leaf coincide.
 * **Search.** Queries use an explicit stack. k-NN visits the nearer child first and skips subtrees
-  whose bounding box is farther than the current k-th best candidate. The L2 norm scales
-  coordinate differences by a power of two near the limits of squaring and converts the result
-  back to the original scale. k-NN ordering and bounds use the resulting distances.
+  whose bounding box is farther than the current k-th best candidate. L2 returns exact zero after
+  one pass when all coordinate differences are zero. At ordinary scales it takes the square root
+  of the sum of squares directly. Near the limits of squaring it scales the differences by a
+  power of two and converts the norm back to the original scale. k-NN ordering and bounds use the
+  resulting rounded distances.
 * **Range queries** also report a whole subtree at once when its box lies entirely inside the
   query region.
 
@@ -258,52 +266,52 @@ sorts all points for each query and requires no build step.
 
 | Points | Dimensions | k | KD-tree build (ms) | KD-tree query (µs) | Brute-force query (µs) | Query speedup |
 |---:|---:|---:|---:|---:|---:|---:|
-| 10,000 | 2 | 1 | 0.94 | 0.847 | 824.91 | 974× |
-| 10,000 | 2 | 5 | 0.94 | 1.005 | 845.83 | 842× |
-| 10,000 | 3 | 1 | 1.18 | 1.233 | 841.79 | 683× |
-| 10,000 | 3 | 5 | 1.18 | 2.138 | 850.73 | 398× |
-| 10,000 | 5 | 1 | 1.27 | 3.419 | 870.21 | 254× |
-| 10,000 | 5 | 5 | 1.27 | 7.563 | 868.64 | 115× |
-| 10,000 | 8 | 1 | 1.65 | 19.700 | 957.64 | 49× |
-| 10,000 | 8 | 5 | 1.65 | 44.598 | 1440.63 | 32× |
-| 100,000 | 2 | 1 | 16.55 | 2.418 | 20943.57 | 8,660× |
-| 100,000 | 2 | 5 | 16.55 | 2.441 | 21491.81 | 8,803× |
-| 100,000 | 3 | 1 | 23.18 | 2.855 | 21610.57 | 7,569× |
-| 100,000 | 3 | 5 | 23.18 | 4.878 | 21593.31 | 4,426× |
-| 100,000 | 5 | 1 | 26.86 | 9.121 | 23138.57 | 2,537× |
-| 100,000 | 5 | 5 | 26.86 | 20.211 | 21753.64 | 1,076× |
-| 100,000 | 8 | 1 | 38.08 | 84.447 | 23587.62 | 279× |
-| 100,000 | 8 | 5 | 38.08 | 159.359 | 22239.66 | 140× |
+| 10,000 | 2 | 1 | 1.09 | 0.739 | 905.07 | 1,224× |
+| 10,000 | 2 | 5 | 1.09 | 0.950 | 911.05 | 959× |
+| 10,000 | 3 | 1 | 1.19 | 0.892 | 859.30 | 963× |
+| 10,000 | 3 | 5 | 1.19 | 1.701 | 891.27 | 524× |
+| 10,000 | 5 | 1 | 1.31 | 2.745 | 913.09 | 333× |
+| 10,000 | 5 | 5 | 1.31 | 5.843 | 893.24 | 153× |
+| 10,000 | 8 | 1 | 1.79 | 16.604 | 869.44 | 52× |
+| 10,000 | 8 | 5 | 1.79 | 29.368 | 1181.48 | 40× |
+| 100,000 | 2 | 1 | 16.96 | 2.064 | 19931.96 | 9,658× |
+| 100,000 | 2 | 5 | 16.96 | 2.503 | 20456.48 | 8,173× |
+| 100,000 | 3 | 1 | 25.37 | 3.103 | 20892.26 | 6,733× |
+| 100,000 | 3 | 5 | 25.37 | 5.185 | 21325.02 | 4,113× |
+| 100,000 | 5 | 1 | 26.64 | 8.703 | 20941.44 | 2,406× |
+| 100,000 | 5 | 5 | 26.64 | 18.732 | 20991.53 | 1,121× |
+| 100,000 | 8 | 1 | 40.95 | 65.702 | 21306.55 | 324× |
+| 100,000 | 8 | 5 | 40.95 | 125.076 | 21119.53 | 169× |
 
 #### `js`
 
 | Points | Dimensions | k | KD-tree build (ms) | KD-tree query (µs) | Brute-force query (µs) | Query speedup |
 |---:|---:|---:|---:|---:|---:|---:|
-| 10,000 | 2 | 1 | 1.88 | 1.443 | 987.60 | 684× |
-| 10,000 | 2 | 5 | 1.88 | 2.517 | 994.76 | 395× |
-| 10,000 | 3 | 1 | 2.04 | 2.171 | 959.47 | 442× |
-| 10,000 | 3 | 5 | 2.04 | 3.942 | 1010.55 | 256× |
-| 10,000 | 5 | 1 | 2.66 | 7.516 | 1029.85 | 137× |
-| 10,000 | 5 | 5 | 2.66 | 15.856 | 984.63 | 62× |
-| 10,000 | 8 | 1 | 3.52 | 55.526 | 1647.70 | 30× |
-| 10,000 | 8 | 5 | 3.52 | 130.289 | 1667.71 | 13× |
-| 100,000 | 2 | 1 | 38.44 | 3.807 | 39281.74 | 10,318× |
-| 100,000 | 2 | 5 | 38.44 | 4.600 | 40068.30 | 8,710× |
-| 100,000 | 3 | 1 | 39.88 | 4.907 | 39993.92 | 8,150× |
-| 100,000 | 3 | 5 | 39.88 | 8.844 | 40098.81 | 4,534× |
-| 100,000 | 5 | 1 | 61.76 | 20.323 | 40839.40 | 2,010× |
-| 100,000 | 5 | 5 | 61.76 | 40.062 | 40163.30 | 1,003× |
-| 100,000 | 8 | 1 | 71.14 | 159.707 | 41506.61 | 260× |
-| 100,000 | 8 | 5 | 71.14 | 310.038 | 39878.86 | 129× |
+| 10,000 | 2 | 1 | 1.83 | 0.954 | 950.68 | 997× |
+| 10,000 | 2 | 5 | 1.83 | 1.280 | 973.98 | 761× |
+| 10,000 | 3 | 1 | 1.96 | 1.195 | 941.23 | 787× |
+| 10,000 | 3 | 5 | 1.96 | 2.217 | 925.86 | 418× |
+| 10,000 | 5 | 1 | 2.50 | 3.631 | 980.58 | 270× |
+| 10,000 | 5 | 5 | 2.50 | 7.396 | 937.48 | 127× |
+| 10,000 | 8 | 1 | 3.49 | 18.941 | 943.90 | 50× |
+| 10,000 | 8 | 5 | 3.49 | 49.890 | 1525.66 | 31× |
+| 100,000 | 2 | 1 | 40.12 | 2.758 | 23538.07 | 8,534× |
+| 100,000 | 2 | 5 | 40.12 | 3.611 | 23538.55 | 6,519× |
+| 100,000 | 3 | 1 | 40.83 | 3.051 | 23574.23 | 7,728× |
+| 100,000 | 3 | 5 | 40.83 | 4.955 | 23890.23 | 4,822× |
+| 100,000 | 5 | 1 | 49.40 | 11.556 | 23931.82 | 2,071× |
+| 100,000 | 5 | 5 | 49.40 | 21.408 | 24498.46 | 1,144× |
+| 100,000 | 8 | 1 | 69.80 | 77.469 | 24486.60 | 316× |
+| 100,000 | 8 | 5 | 69.80 | 172.746 | 24168.04 | 140× |
 
-Across both targets, the tree queried about 256× to 10,318× faster than the library's
-`brute_knn` in 2–3 dimensions and about 13× to 279× faster in 8 dimensions. The speedup drops
+Across both targets, the tree queried about 418× to 9,658× faster than the library's
+`brute_knn` in 2–3 dimensions and about 31× to 324× faster in 8 dimensions. The speedup drops
 as the search ball around the query intersects more node boxes in higher dimensions,
 so the tree prunes fewer subtrees.
 
 ## How it is verified
 
-* **SciPy 1.15.3 `cKDTree`** provides 544 golden tests generated by `tools/gen_golden.py` as JSON
+* **SciPy 1.15.3 `cKDTree`** provides 547 golden tests generated by `tools/gen_golden.py` as JSON
   and MoonBit literals. The 456 tests on uniform, Gaussian, clustered and collinear data include
   single and batch k-NN and radius queries, a finite k-NN upper bound, and `query_pairs`.
   Ten more tests cover a seeded integer grid with duplicates at leaf sizes 1, 4 and 32, including
@@ -317,19 +325,20 @@ so the tree prunes fewer subtrees.
   and pairs on a seeded integer grid with duplicates. At leaf sizes 1, 4 and 32, indices, order
   and distances match exactly. One reviewer quick-start test checks the pickup-site k-NN result
   through the library API, with exact indices, order and distances against SciPy and `brute_knn`.
-  Nine more tests check unbounded and bounded k-NN, radius and pairs for all three metrics on
-  an integer grid with duplicates. SciPy runs at unit scale and the generated fixtures rescale
-  the coordinates, bounds and distances by powers of two to exercise extreme magnitudes.
-  All nine tests require exact indices, order and returned distances.
+  Twelve more tests check unbounded and bounded k-NN, radius and pairs for all three metrics
+  on integer grids with duplicates. SciPy runs at unit scale. The generated fixtures rescale
+  the coordinates, bounds and distances by powers of two, then order distances that overflow
+  to `inf` by index. All twelve tests require exact indices, order and returned distances.
 * **Exhaustive search** checks 2,700 k-NN, 900 radius and 300 box queries on random point sets,
   including integer grids and duplicate points, across all metrics and several leaf sizes.
   Batch tests also compare 2,592 k-NN and 864 radius results with single queries and exhaustive
   search at leaf sizes 1, 4, 8 and 16. Indices, ordering and distances match exactly.
   Boundary tests add 1,296 k-NN, 864 radius and 144 box comparisons on seeded 1-D and 20-D data
   across leaf sizes 1, 4 and 32. They also check empty sets, `k = 0`, non-finite coordinates and
-  exact matches at zero radius when squared distances would underflow. Tests at three distance
-  scales add 1,458 k-NN, 1,458 radius and 162 pair comparisons on seeded continuous and grid
-  data with duplicates. They require exact indices, order and returned distances.
+  exact matches at zero radius when squared distances would underflow. Tests at four distance
+  scales add 1,944 k-NN, 1,944 radius and 216 pair comparisons on seeded continuous and grid
+  data with duplicates. They require exact indices, order and returned distances, including
+  `inf` when the distance exceeds the range of `Double`.
   The CLI JSON test checks 432 nearest results, 432 radius results, 144 boxes and 108 pair
   searches on seeded grids with duplicates for L1, L2 and L∞ at leaf sizes 1, 4 and 32. It
   compares parsed indices, order and distances exactly against the `brute_*` routines.
@@ -338,7 +347,7 @@ so the tree prunes fewer subtrees.
   sliding fallback. Stress tests build and query separate sets of 100,000 collinear points and
   100,000 coincident points, and traverse a tree with 1,000 levels.
 
-`moon test --frozen` reports 595 passing tests.
+`moon test --frozen` reports 600 passing tests.
 
 ```bash
 python -m pip install -r tools/requirements.txt   # only to regenerate golden data
@@ -358,8 +367,9 @@ moon test --frozen
 
 * **Ties.** Points at exactly the same distance are returned by increasing index. With SciPy's
   unspecified tie order, the order and the selection at the k-th rank can differ.
-* **Padding.** When fewer than `k` points exist (or lie within `upper_bound`), `knn` returns fewer
-  results; SciPy instead pads with distance `inf` and index `n`.
+* **Padding.** `knn` returns fewer results when the point count or a finite upper bound limits the
+  result. SciPy pads missing results with distance `inf` and index `n` and can use the same marker
+  for distances that overflow during its computation.
 * **Floating-point bounds.** L2 decisions use rounded distances. SciPy 1.15.3 compares squared
   distances and can differ at a rounded boundary or when squaring overflows or underflows.
 * **Unbalanced trees.** Exponentially spaced points can produce a tree whose depth grows with
@@ -381,7 +391,7 @@ author's, and every result is checked by the tests above.
   the synthetic integer grids with duplicates and the 20-D boundary dataset (BSD-3-Clause).
 * [Reviewer quick-start pickup sites](examples/quickstart/points.csv) — fictional labels and
   city-grid coordinates created for this project ([MIT](LICENSE)).
-* The distance-scale integer grid and search workload sampler are synthetic fixtures created
+* The distance-scale integer grids and search workload sampler are synthetic fixtures created
   for this project. [Grid fixture](testdata/golden/distance_scales.json),
   [workload sampler](examples/work_stats/main.mbt), [MIT](LICENSE).
 * MoonBit core, `json`, `random` and `bench` — CLI JSON serialization and parsing, seeded

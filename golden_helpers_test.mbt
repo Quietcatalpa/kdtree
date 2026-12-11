@@ -23,11 +23,15 @@ fn assert_scipy_neighbors(
   assert_eq(got.length(), want_idx.length())
   for r in 0..<got.length() {
     assert_eq(got[r].index, want_idx[r], msg="rank \{r}")
-    assert_true(
-      (got[r].distance - want_dist[r]).abs() <=
-      relative_tolerance * want_dist[r].abs(),
-      msg="distance at rank \{r}: \{got[r].distance} vs \{want_dist[r]}",
-    )
+    if relative_tolerance == 0.0 || want_dist[r].is_inf() {
+      assert_eq(got[r].distance, want_dist[r], msg="distance at rank \{r}")
+    } else {
+      assert_true(
+        (got[r].distance - want_dist[r]).abs() <=
+        relative_tolerance * want_dist[r].abs(),
+        msg="distance at rank \{r}: \{got[r].distance} vs \{want_dist[r]}",
+      )
+    }
   }
 }
 

@@ -701,3 +701,247 @@ test "golden distance large Chebyshev strict k-NN and inclusive radius and pairs
     )
   }
 }
+
+///|
+fn distance_points_overflow() -> @kdtree.Points raise {
+  @kdtree.Points::from_rows([
+    [-1.5729814930045264e+308, -1.5729814930045264e+308],
+    [6.741349255733685e+307, 8.98846567431158e+307],
+    [-6.741349255733685e+307, 8.98846567431158e+307],
+    [1.348269851146737e+308, 1.5729814930045264e+308],
+    [0.0, 0.0],
+    [0.0, 0.0],
+    [2.247116418577895e+307, 0.0],
+    [0.0, 4.49423283715579e+307],
+  ])
+}
+
+///|
+fn distance_queries_overflow() -> Array[FixedArray[Double]] {
+  [
+    [0.0, 0.0],
+    [6.741349255733685e+307, 8.98846567431158e+307],
+    [1.5729814930045264e+308, 1.5729814930045264e+308],
+  ]
+}
+
+///|
+test "golden distance overflow Euclidean strict k-NN and inclusive radius and pairs" {
+  let points = distance_points_overflow()
+  let queries = distance_queries_overflow()
+  let metric = @kdtree.Metric::Euclidean
+  let bound = 1.1235582092889474e+308
+  for leaf_size in [1, 4, 32] {
+    check_knn_many(
+      points,
+      queries,
+      9,
+      metric,
+      @double.infinity,
+      [
+        [4, 5, 6, 7, 1, 2, 0, 3],
+        [1, 7, 3, 6, 4, 5, 2, 0],
+        [3, 1, 0, 2, 4, 5, 6, 7],
+      ],
+      [
+        [
+          0.0, 0.0, 2.247116418577895e+307, 4.49423283715579e+307, 1.1235582092889474e+308,
+          1.1235582092889474e+308, @double.infinity, @double.infinity,
+        ],
+        [
+          0.0, 8.1020934691196e+307, 9.533707546152346e+307, 1.004941013059209e+308,
+          1.1235582092889474e+308, 1.1235582092889474e+308, 1.348269851146737e+308,
+          @double.infinity,
+        ],
+        [
+          2.247116418577895e+307, 1.1235582092889474e+308, @double.infinity, @double.infinity,
+          @double.infinity, @double.infinity, @double.infinity, @double.infinity,
+        ],
+      ],
+      leaf_size~,
+      relative_tolerance=0.0,
+    )
+    check_knn_many(
+      points,
+      queries,
+      9,
+      metric,
+      bound,
+      [[4, 5, 6, 7], [1, 7, 3, 6], [3]],
+      [
+        [0.0, 0.0, 2.247116418577895e+307, 4.49423283715579e+307],
+        [
+          0.0, 8.1020934691196e+307, 9.533707546152346e+307, 1.004941013059209e+308,
+        ],
+        [2.247116418577895e+307],
+      ],
+      leaf_size~,
+      relative_tolerance=0.0,
+    )
+    check_radius_many(
+      points,
+      queries,
+      bound,
+      metric,
+      [[1, 2, 4, 5, 6, 7], [1, 3, 4, 5, 6, 7], [1, 3]],
+      leaf_size~,
+    )
+    check_pairs(
+      points,
+      bound,
+      metric,
+      [
+        1, 3, 1, 4, 1, 5, 1, 6, 1, 7, 2, 4, 2, 5, 2, 7, 4, 5, 4, 6, 4, 7, 5, 6, 5,
+        7, 6, 7,
+      ],
+      leaf_size~,
+    )
+  }
+}
+
+///|
+test "golden distance overflow Manhattan strict k-NN and inclusive radius and pairs" {
+  let points = distance_points_overflow()
+  let queries = distance_queries_overflow()
+  let metric = @kdtree.Metric::Manhattan
+  let bound = 1.5729814930045264e+308
+  for leaf_size in [1, 4, 32] {
+    check_knn_many(
+      points,
+      queries,
+      9,
+      metric,
+      @double.infinity,
+      [
+        [4, 5, 6, 7, 1, 2, 0, 3],
+        [1, 7, 2, 3, 6, 4, 5, 0],
+        [3, 1, 0, 2, 4, 5, 6, 7],
+      ],
+      [
+        [
+          0.0, 0.0, 2.247116418577895e+307, 4.49423283715579e+307, 1.5729814930045264e+308,
+          1.5729814930045264e+308, @double.infinity, @double.infinity,
+        ],
+        [
+          0.0, 1.1235582092889474e+308, 1.348269851146737e+308, 1.348269851146737e+308,
+          1.348269851146737e+308, 1.5729814930045264e+308, 1.5729814930045264e+308,
+          @double.infinity,
+        ],
+        [
+          2.247116418577895e+307, 1.5729814930045264e+308, @double.infinity, @double.infinity,
+          @double.infinity, @double.infinity, @double.infinity, @double.infinity,
+        ],
+      ],
+      leaf_size~,
+      relative_tolerance=0.0,
+    )
+    check_knn_many(
+      points,
+      queries,
+      9,
+      metric,
+      bound,
+      [[4, 5, 6, 7], [1, 7, 2, 3, 6], [3]],
+      [
+        [0.0, 0.0, 2.247116418577895e+307, 4.49423283715579e+307],
+        [
+          0.0, 1.1235582092889474e+308, 1.348269851146737e+308, 1.348269851146737e+308,
+          1.348269851146737e+308,
+        ],
+        [2.247116418577895e+307],
+      ],
+      leaf_size~,
+      relative_tolerance=0.0,
+    )
+    check_radius_many(
+      points,
+      queries,
+      bound,
+      metric,
+      [[1, 2, 4, 5, 6, 7], [1, 2, 3, 4, 5, 6, 7], [1, 3]],
+      leaf_size~,
+    )
+    check_pairs(
+      points,
+      bound,
+      metric,
+      [
+        1, 2, 1, 3, 1, 4, 1, 5, 1, 6, 1, 7, 2, 4, 2, 5, 2, 7, 4, 5, 4, 6, 4, 7, 5,
+        6, 5, 7, 6, 7,
+      ],
+      leaf_size~,
+    )
+  }
+}
+
+///|
+test "golden distance overflow Chebyshev strict k-NN and inclusive radius and pairs" {
+  let points = distance_points_overflow()
+  let queries = distance_queries_overflow()
+  let metric = @kdtree.Metric::Chebyshev
+  let bound = 8.98846567431158e+307
+  for leaf_size in [1, 4, 32] {
+    check_knn_many(
+      points,
+      queries,
+      9,
+      metric,
+      @double.infinity,
+      [
+        [4, 5, 6, 7, 1, 2, 0, 3],
+        [1, 3, 7, 4, 5, 6, 2, 0],
+        [3, 1, 4, 5, 6, 7, 0, 2],
+      ],
+      [
+        [
+          0.0, 0.0, 2.247116418577895e+307, 4.49423283715579e+307, 8.98846567431158e+307,
+          8.98846567431158e+307, 1.5729814930045264e+308, 1.5729814930045264e+308,
+        ],
+        [
+          0.0, 6.741349255733685e+307, 6.741349255733685e+307, 8.98846567431158e+307,
+          8.98846567431158e+307, 8.98846567431158e+307, 1.348269851146737e+308, @double.infinity,
+        ],
+        [
+          2.247116418577895e+307, 8.98846567431158e+307, 1.5729814930045264e+308,
+          1.5729814930045264e+308, 1.5729814930045264e+308, 1.5729814930045264e+308,
+          @double.infinity, @double.infinity,
+        ],
+      ],
+      leaf_size~,
+      relative_tolerance=0.0,
+    )
+    check_knn_many(
+      points,
+      queries,
+      9,
+      metric,
+      bound,
+      [[4, 5, 6, 7], [1, 3, 7], [3]],
+      [
+        [0.0, 0.0, 2.247116418577895e+307, 4.49423283715579e+307],
+        [0.0, 6.741349255733685e+307, 6.741349255733685e+307],
+        [2.247116418577895e+307],
+      ],
+      leaf_size~,
+      relative_tolerance=0.0,
+    )
+    check_radius_many(
+      points,
+      queries,
+      bound,
+      metric,
+      [[1, 2, 4, 5, 6, 7], [1, 3, 4, 5, 6, 7], [1, 3]],
+      leaf_size~,
+    )
+    check_pairs(
+      points,
+      bound,
+      metric,
+      [
+        1, 3, 1, 4, 1, 5, 1, 6, 1, 7, 2, 4, 2, 5, 2, 6, 2, 7, 4, 5, 4, 6, 4, 7, 5,
+        6, 5, 7, 6, 7,
+      ],
+      leaf_size~,
+    )
+  }
+}
