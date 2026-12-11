@@ -39,7 +39,7 @@ index 1  distance 1.25574678976297
 ### Command line
 
 ```bash
-moon run cmd/main -- --points examples/cities.csv --label city --query 121.5,37.5 --k 3 --metric l1
+moon run --frozen cmd/main -- --points examples/cities.csv --label city --query 121.5,37.5 --k 3 --metric l1
 ```
 
 ```
@@ -50,8 +50,31 @@ rank  label         distance
 3     Dalian        1.52
 ```
 
-Other queries: `--radius R`, `--box 120,36:123,39`, `--pairs R`; `--cols x,y` picks coordinate
-columns, `--leaf-size N` tunes the tree. Run with `--help` for the full usage.
+Use `--queries FILE` to query multiple points in one run. The query CSV has one point per row
+and no header. Put coordinates in the order selected by `--cols` (or in points-file column order
+with the label column skipped). Blank lines are skipped, and result groups follow the query order.
+
+```bash
+moon run --frozen cmd/main -- --points examples/cities.csv --label city --queries examples/city_queries.csv --k 2 --metric l1
+```
+
+```
+query 1
+2 nearest of 15 points (L1)
+rank  label         distance
+1     Yantai        0.09
+2     Weihai        0.63
+
+query 2
+2 nearest of 15 points (L1)
+rank  label         distance
+1     Beijing       0
+2     Tianjin       1.57
+```
+
+Use `--radius R` in place of `--k K` for a single or batch radius query. `--box 120,36:123,39`
+and `--pairs R` are separate query modes. `--leaf-size N` tunes the tree. Run with `--help`
+for the full usage.
 
 ### Example program
 
@@ -71,16 +94,21 @@ k = 15: accuracy 0.98  confusion [99, 1] [3, 97]
 | `Points::from_rows(rows)` | validated point set (equal dimensions, finite coordinates) |
 | `KdTree::new(points, leaf_size=16)` | the tree |
 | `tree.knn(q, k, metric=Euclidean, upper_bound=inf)` | up to `k` `Neighbor { index, distance }`, nearest first |
+| `tree.knn_many(queries, k, metric=Euclidean, upper_bound=inf)` | an array of `knn` results in query order |
 | `tree.knn_with_stats(q, k, ...)` | the same plus `SearchStats { nodes_visited, distance_evals }` |
 | `tree.within_radius(q, r, metric=Euclidean)` | indices with distance `<= r`, ascending |
+| `tree.radius_many(queries, r, metric=Euclidean)` | an array of `within_radius` results in query order |
 | `tree.within_box(lo, hi)` | indices inside the closed box, ascending |
 | `tree.pairs_within(r, metric=Euclidean)` | all `(i, j)`, `i < j`, with distance `<= r`, sorted |
 | `tree.count_within(q, r, metric=Euclidean)` | number of points within `r` |
 | `brute_knn`, `brute_radius`, `brute_box` | exhaustive reference versions of the queries |
 | `Metric::{Manhattan, Euclidean, Chebyshev}` | L1, L2, L∞ |
 
-Errors (`KdError`): `DimensionMismatch`, `NotFinite`, `BadArgument` (k < 1, negative radius,
-`lo > hi`, `leaf_size < 1`).
+Both batch methods take `queries : Array[FixedArray[Double]]`, reuse the same query parameters
+for every row, and return an empty array for an empty batch with valid parameters.
+
+Errors (`KdError`): `DimensionMismatch`, `NotFinite`, `BadArgument` (k < 1, nonpositive upper
+bound, negative radius, `lo > hi`, `leaf_size < 1`).
 
 ## How it works
 
@@ -110,19 +138,24 @@ hundreds of dimensions use an approximate index.
 ## How it is verified
 
 * **Against SciPy 1.15.3 `cKDTree`** (`tools/gen_golden.py` → `testdata/golden/*.json` →
-  `golden_gen_test.mbt`, 396 tests): four point sets (500 uniform 2-D points, 300 Gaussian 5-D
+  `golden_gen_test.mbt`, 456 tests): four point sets (500 uniform 2-D points, 300 Gaussian 5-D
   points, 400 points in four 3-D clusters, 200 points on a line), 8 query points each, k = 1, 5, 17
-  and a radius query under p = 1, 2, ∞, plus `query_pairs`. Neighbour indices and radius/pair
-  results are identical; distances agree to a relative 1e-12 (SciPy takes the 1/p power of the
-  reduced distance, which can differ in the last bit).
+  and a radius query under p = 1, 2, ∞, plus `query_pairs`. The 60 batch tests use
+  `query(X, k)` and `query_ball_point(X, r)`, include a finite k-NN upper bound, and compare each
+  row to its single-point counterpart. Neighbour indices and radius/pair results match SciPy in
+  order. Distances agree to a relative tolerance of 1e-12 (floating-point rounding can differ).
 * **Against the exhaustive search**, on random point sets including integer grids full of exact
   ties and duplicate points: more than 2 000 k-NN queries and 1 200 radius/box queries over all
-  metrics and several leaf sizes, all identical (same indices, same distances, same order).
+  metrics and several leaf sizes. Batch tests additionally compare 2 592 k-NN and 864 radius
+  results with both single-point queries and exhaustive search under all three metrics and leaf
+  sizes 1, 4, 8 and 16. Indices, ordering and distances match exactly.
+
+`moon test --frozen` reports 481 passing tests.
 
 ```bash
 python -m pip install -r tools/requirements.txt   # only to regenerate golden data
 python tools/gen_golden.py
-moon test
+moon test --frozen
 ```
 
 ## Not in scope
@@ -150,8 +183,9 @@ author's, and every result is checked by the tests above.
 
 ## References
 
-* SciPy 1.15.3, `scipy.spatial.cKDTree` — reference implementation for the golden tests
-  (BSD-3-Clause). No code is copied.
+* SciPy 1.15.3, `scipy.spatial.cKDTree` — reference implementation for the golden tests,
+  including `query` and `query_ball_point` for batches (BSD-3-Clause).
+* NumPy 2.2.6 — seeded random point sets and query coordinates for the golden data (BSD-3-Clause).
 * J. L. Bentley (1975), "Multidimensional binary search trees used for associative searching",
   *Communications of the ACM* 18(9).
 * J. H. Friedman, J. L. Bentley, R. A. Finkel (1977), "An algorithm for finding best matches in

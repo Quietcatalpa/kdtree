@@ -1,6 +1,4 @@
 ///|
-/// Indices must equal SciPy's exactly; distances may differ in the last bit
-/// (SciPy raises the reduced distance to 1/p), so they are compared to 1e-12.
 fn check_knn(
   pts : @kdtree.Points,
   q : FixedArray[Double],
@@ -10,7 +8,17 @@ fn check_knn(
   want_dist : FixedArray[Double],
 ) -> Unit raise Error {
   let tree = @kdtree.KdTree::new(pts)
-  let got = tree.knn(q, k, metric~)
+  assert_scipy_neighbors(tree.knn(q, k, metric~), want_idx, want_dist)
+}
+
+///|
+/// Indices must equal SciPy's exactly; distances may differ in the last bit
+/// (SciPy raises the reduced distance to 1/p), so they are compared to 1e-12.
+fn assert_scipy_neighbors(
+  got : Array[@kdtree.Neighbor],
+  want_idx : FixedArray[Int32],
+  want_dist : FixedArray[Double],
+) -> Unit raise Error {
   assert_eq(got.length(), want_idx.length())
   for r in 0..<got.length() {
     assert_eq(got[r].index, want_idx[r], msg="rank \{r}")
@@ -31,6 +39,49 @@ fn check_radius(
 ) -> Unit raise Error {
   let tree = @kdtree.KdTree::new(pts)
   assert_eq(FixedArray::from_array(tree.within_radius(q, r, metric~)), want)
+}
+
+///|
+fn check_knn_many(
+  pts : @kdtree.Points,
+  queries : Array[FixedArray[Double]],
+  k : Int32,
+  metric : @kdtree.Metric,
+  upper_bound : Double,
+  want_idx : Array[FixedArray[Int32]],
+  want_dist : Array[FixedArray[Double]],
+) -> Unit raise Error {
+  let tree = @kdtree.KdTree::new(pts)
+  let got = tree.knn_many(queries, k, metric~, upper_bound~)
+  assert_eq(got.length(), queries.length())
+  assert_eq(got.length(), want_idx.length())
+  assert_eq(got.length(), want_dist.length())
+  for i, row in got {
+    assert_scipy_neighbors(row, want_idx[i], want_dist[i])
+    assert_eq(
+      row,
+      tree.knn(queries[i], k, metric~, upper_bound~),
+      msg="query \{i}",
+    )
+  }
+}
+
+///|
+fn check_radius_many(
+  pts : @kdtree.Points,
+  queries : Array[FixedArray[Double]],
+  r : Double,
+  metric : @kdtree.Metric,
+  want : Array[FixedArray[Int32]],
+) -> Unit raise Error {
+  let tree = @kdtree.KdTree::new(pts)
+  let got = tree.radius_many(queries, r, metric~)
+  assert_eq(got.length(), queries.length())
+  assert_eq(got.length(), want.length())
+  for i, row in got {
+    assert_eq(FixedArray::from_array(row), want[i], msg="query \{i}")
+    assert_eq(row, tree.within_radius(queries[i], r, metric~), msg="query \{i}")
+  }
 }
 
 ///|

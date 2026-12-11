@@ -1,7 +1,7 @@
 """Generate golden test data for kdtree from SciPy 1.15.3 scipy.spatial.cKDTree.
 
-Point coordinates are random doubles, so exact distance ties (whose order
-SciPy leaves unspecified) do not occur. Written twice:
+The seeded datasets avoid exact distance ties (whose order SciPy leaves
+unspecified). Single-point and batch results are written twice:
 
 * testdata/golden/<case>.json      -- for people to inspect
 * golden_gen_test.mbt              -- the same numbers as MoonBit literals,
@@ -45,6 +45,10 @@ def mbt_ints(xs):
     return "[" + ", ".join(str(int(v)) for v in xs) + "]"
 
 
+def mbt_rows(rows, render):
+    return "[\n    " + ",\n    ".join(render(row) for row in rows) + ",\n  ]"
+
+
 def cases():
     rng = np.random.default_rng(20261211)
     out = {}
@@ -57,10 +61,58 @@ def cases():
     return out, rng
 
 
+def add_batch_goldens(body, name, tree, queries, payload):
+    payload["knn_many"] = []
+    payload["radius_many"] = []
+    body.append(f"""
+///|
+fn queries_{name}() -> Array[FixedArray[Double]] {{
+  {mbt_rows(queries, mbt_floats)}
+}}
+""")
+    for p, metric in METRICS:
+        # Share one radius across rows, with a mix of shorter and longer results.
+        ninth = tree.query(queries, k=9, p=p)[0][:, -1]
+        radius = float(np.median(ninth) * 1.0000001)
+        for k, bound in [(1, math.inf), (5, math.inf), (17, math.inf), (17, radius)]:
+            d, idx = tree.query(queries, k=k, p=p, distance_upper_bound=bound)
+            distances, indices = [], []
+            for d_row, i_row in zip(d.reshape(-1, k), idx.reshape(-1, k)):
+                # SciPy pads missing neighbours with distance inf and index n.
+                present = i_row < tree.n
+                distances.append(d_row[present].tolist())
+                indices.append(i_row[present].tolist())
+            expected = dict(p=str(p), k=k, d=distances, i=indices)
+            bounded = ""
+            if math.isfinite(bound):
+                expected["upper_bound"] = bound
+                bounded = " bounded"
+            payload["knn_many"].append(expected)
+            body.append(f"""
+///|
+test "golden kdtree {name} knn_many {metric} k={k}{bounded}" {{
+  check_knn_many(points_{name}(), queries_{name}(), {k}, @kdtree.Metric::{metric},
+    {mbt_float(bound)}, {mbt_rows(indices, mbt_ints)}, {mbt_rows(distances, mbt_floats)})
+}}
+""")
+        inside = tree.query_ball_point(queries, radius, p=p, return_sorted=True).tolist()
+        payload["radius_many"].append(dict(p=str(p), r=radius, i=inside))
+        body.append(f"""
+///|
+test "golden kdtree {name} radius_many {metric}" {{
+  check_radius_many(points_{name}(), queries_{name}(), {mbt_float(radius)},
+    @kdtree.Metric::{metric}, {mbt_rows(inside, mbt_ints)})
+}}
+""")
+    return len(payload["knn_many"]) + len(payload["radius_many"])
+
+
 def main():
     data, rng = cases()
     body = []
+    batch_body = []
     count = 0
+    batch_count = 0
     for name, pts in data.items():
         n, dim = pts.shape
         tree = cKDTree(pts)
@@ -114,11 +166,12 @@ test "golden kdtree {name} pairs {metric}" {{
 }}
 """)
             count += 1
+        batch_count += add_batch_goldens(batch_body, name, tree, queries, payload)
         GOLDEN.mkdir(parents=True, exist_ok=True)
         (GOLDEN / f"{name}.json").write_text(json.dumps(payload), encoding="utf-8", newline="\n")
     path = ROOT / "golden_gen_test.mbt"
-    path.write_text(HEADER + "".join(body), encoding="utf-8", newline="\n")
-    print("wrote", path.relative_to(ROOT), f"({count} golden tests)")
+    path.write_text(HEADER + "".join(body + batch_body), encoding="utf-8", newline="\n")
+    print("wrote", path.relative_to(ROOT), f"({count + batch_count} golden tests, {batch_count} batch)")
 
 
 if __name__ == "__main__":

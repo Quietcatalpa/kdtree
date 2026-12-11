@@ -70,15 +70,35 @@ pub fn KdTree::within_radius(
   metric~ : Metric = Euclidean,
 ) -> Array[Int32] raise KdError {
   check_query(self.points, q)
-  if r < 0.0 || r.is_nan() {
-    raise BadArgument("radius must be non-negative")
-  }
+  check_radius_arg(r)
   let out : Array[Int32] = []
   if self.points.n > 0 {
     self.radius_visit(0, q, metric.reduce(r), metric, out)
   }
   out.sort()
   out
+}
+
+///|
+/// Runs `within_radius` for each query and returns one result per input row,
+/// in order. `r` is validated even when `queries` is empty.
+pub fn KdTree::radius_many(
+  self : KdTree,
+  queries : Array[FixedArray[Double]],
+  r : Double,
+  metric~ : Metric = Euclidean,
+) -> Array[Array[Int32]] raise KdError {
+  if queries.is_empty() {
+    check_radius_arg(r)
+  }
+  queries.map(q => self.within_radius(q, r, metric~))
+}
+
+///|
+fn check_radius_arg(r : Double) -> Unit raise KdError {
+  if r < 0.0 || r.is_nan() {
+    raise BadArgument("radius must be non-negative")
+  }
 }
 
 ///|

@@ -290,6 +290,32 @@ pub fn KdTree::knn(
 }
 
 ///|
+/// Runs `knn` for each query and returns one result per input row, in order.
+/// `k` and `upper_bound` are validated even when `queries` is empty.
+pub fn KdTree::knn_many(
+  self : KdTree,
+  queries : Array[FixedArray[Double]],
+  k : Int32,
+  metric~ : Metric = Euclidean,
+  upper_bound~ : Double = @double.infinity,
+) -> Array[Array[Neighbor]] raise KdError {
+  if queries.is_empty() {
+    check_knn_args(k, upper_bound)
+  }
+  queries.map(q => self.knn(q, k, metric~, upper_bound~))
+}
+
+///|
+fn check_knn_args(k : Int32, upper_bound : Double) -> Unit raise KdError {
+  if k < 1 {
+    raise BadArgument("k must be at least 1, got \{k}")
+  }
+  if upper_bound.is_nan() || upper_bound <= 0.0 {
+    raise BadArgument("upper_bound must be positive")
+  }
+}
+
+///|
 /// Work done by one query: how many tree nodes were entered and how many
 /// point distances were computed (a brute-force search computes `n`).
 pub struct SearchStats {
@@ -308,12 +334,7 @@ pub fn KdTree::knn_with_stats(
 ) -> (Array[Neighbor], SearchStats) raise KdError {
   let stats : SearchStats = { nodes_visited: 0, distance_evals: 0, }
   check_query(self.points, q)
-  if k < 1 {
-    raise BadArgument("k must be at least 1, got \{k}")
-  }
-  if upper_bound.is_nan() || upper_bound <= 0.0 {
-    raise BadArgument("upper_bound must be positive")
-  }
+  check_knn_args(k, upper_bound)
   let best : Best = { k, dist: [], idx: [], }
   if self.points.n > 0 {
     let bound = if upper_bound.is_inf() {

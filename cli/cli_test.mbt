@@ -10,10 +10,15 @@ let cities : String =
 
 ///|
 fn reader(path : String) -> String raise {
-  if path == "cities.csv" {
-    cities
-  } else {
-    fail("no such file")
+  match path {
+    "cities.csv" => cities
+    "queries.csv" => "121.5,37.5\r\n\r\n  \"116.4\", 39.9 \r\n"
+    "latitudes.csv" => "37.5\n0\n39.9"
+    "wrong_dim.csv" => "121.5,37.5\n\n116.4"
+    "text.csv" => "121.5,37.5\n116.4,west"
+    "nonfinite.csv" => "121.5,inf"
+    "empty.csv" => "\r\n  \n"
+    _ => fail("no such file")
   }
 }
 
@@ -114,11 +119,89 @@ test "errors are reported, not thrown" {
       #|error: unexpected argument "--query"
       #|usage: kdtree --points FILE [--cols x,y] [--label NAME]
       #|              [--metric l1|l2|linf] [--leaf-size N]
-      #|              (--query X,Y [--k K | --radius R] | --box LO,LO:HI,HI | --pairs R)
+      #|              ((--query X,Y | --queries FILE) [--k K | --radius R]
+      #|               | --box LO,LO:HI,HI | --pairs R)
       #|
-      #|FILE is a CSV file with a header line. Coordinates are taken from the
-      #|numeric columns named in --cols (default: every column except --label).
+      #|--points reads a CSV with a header line. --cols selects numeric columns
+      #|(default: every column except --label).
+      #|--queries reads a CSV without a header, one query per row, in coordinate
+      #|column order.
     ),
+  )
+}
+
+///|
+test "batch k nearest groups follow CSV row order" {
+  inspect(
+    run([
+      "--points", "cities.csv", "--label", "city", "--queries", "queries.csv", "--k",
+      "2", "--metric", "l1",
+    ]),
+    content=(
+      #|query 1
+      #|2 nearest of 6 points (L1)
+      #|rank  label         distance
+      #|1     Yantai        0.09
+      #|2     Weihai        0.63
+      #|
+      #|query 2
+      #|2 nearest of 6 points (L1)
+      #|rank  label         distance
+      #|1     Beijing       0
+      #|2     Tianjin       1.57
+      #|
+    ),
+  )
+}
+
+///|
+test "batch radius uses selected columns and reports empty groups" {
+  inspect(
+    run([
+      "--points", "cities.csv", "--label", "city", "--cols", "lat", "--queries",
+      "latitudes.csv", "--radius", "0.05",
+    ]),
+    content=(
+      #|query 1
+      #|2 of 6 points within 0.05 (L2)
+      #|Weihai        0.01
+      #|Yantai        0.04
+      #|
+      #|query 2
+      #|0 of 6 points within 0.05 (L2)
+      #|
+      #|query 3
+      #|1 of 6 points within 0.05 (L2)
+      #|Beijing       0
+      #|
+    ),
+  )
+}
+
+///|
+test "invalid batch files and conflicting options report usage errors" {
+  let args = ["--points", "cities.csv", "--label", "city", "--queries"]
+  assert_eq(run(args + ["missing.csv"]), "error: cannot read missing.csv")
+  assert_eq(
+    run(args + ["wrong_dim.csv"]),
+    "error: --queries line 3: expected 2 coordinates, got 1",
+  )
+  assert_eq(
+    run(args + ["text.csv"]),
+    "error: --queries line 2: \"west\" is not a number",
+  )
+  assert_eq(
+    run(args + ["nonfinite.csv"]),
+    "error: --queries line 1: coordinates must be finite",
+  )
+  assert_eq(run(args + ["empty.csv"]), "error: the queries file is empty")
+  let conflict = "error: --queries cannot be combined with --query, --box or --pairs"
+  assert_eq(run(args + ["queries.csv", "--query", "1,2"]), conflict)
+  assert_eq(run(args + ["queries.csv", "--box", "1,2:3,4"]), conflict)
+  assert_eq(run(args + ["queries.csv", "--pairs", "1"]), conflict)
+  assert_eq(
+    run(args + ["queries.csv", "--k", "1", "--radius", "1"]),
+    "error: use only one of --k and --radius with --queries",
   )
 }
 

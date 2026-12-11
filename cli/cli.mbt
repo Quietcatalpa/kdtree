@@ -3,7 +3,8 @@
 //
 //   kdtree --points FILE [--cols x,y] [--label name] [--metric l1|l2|linf]
 //          [--leaf-size N]
-//          (--query x,y [--k K | --radius R] | --box lo,lo:hi,hi | --pairs R)
+//          ((--query x,y | --queries FILE) [--k K | --radius R]
+//           | --box lo,lo:hi,hi | --pairs R)
 
 ///|
 /// A problem with the command line or the input file.
@@ -15,10 +16,13 @@ pub(all) suberror CliError {
 pub let usage : String =
   #|usage: kdtree --points FILE [--cols x,y] [--label NAME]
   #|              [--metric l1|l2|linf] [--leaf-size N]
-  #|              (--query X,Y [--k K | --radius R] | --box LO,LO:HI,HI | --pairs R)
+  #|              ((--query X,Y | --queries FILE) [--k K | --radius R]
+  #|               | --box LO,LO:HI,HI | --pairs R)
   #|
-  #|FILE is a CSV file with a header line. Coordinates are taken from the
-  #|numeric columns named in --cols (default: every column except --label).
+  #|--points reads a CSV with a header line. --cols selects numeric columns
+  #|(default: every column except --label).
+  #|--queries reads a CSV without a header, one query per row, in coordinate
+  #|column order.
 
 ///|
 /// Splits one CSV line, honouring double quotes.
@@ -161,6 +165,44 @@ fn parse_vector(s : String, what : String) -> FixedArray[Double] raise CliError 
 }
 
 ///|
+fn read_queries(
+  text : String,
+  dim : Int32,
+) -> Array[FixedArray[Double]] raise CliError {
+  let queries = []
+  let mut line_no = 0
+  for line in text.split("\n") {
+    line_no = line_no + 1
+    if line.trim().length() == 0 {
+      continue
+    }
+    let cells = split_line(line.to_owned())
+    if cells.length() != dim {
+      raise Usage(
+        "--queries line \{line_no}: expected \{dim} coordinates, got \{cells.length()}",
+      )
+    }
+    let q = FixedArray::makei(dim, i => {
+      let x = @string.parse_double(cells[i]) catch {
+        _ =>
+          raise Usage(
+            "--queries line \{line_no}: \"\{cells[i]}\" is not a number",
+          )
+      }
+      if x.is_nan() || x.is_inf() {
+        raise Usage("--queries line \{line_no}: coordinates must be finite")
+      }
+      x
+    })
+    queries.push(q)
+  }
+  if queries.is_empty() {
+    raise Usage("the queries file is empty")
+  }
+  queries
+}
+
+///|
 fn fmt(x : Double) -> String {
   // six significant decimals are plenty for a table
   let r = (x * 1000000.0).round() / 1000000.0
@@ -174,6 +216,14 @@ fn pad(s : String, w : Int32) -> String {
   } else {
     s + " ".repeat(w - s.length())
   }
+}
+
+///|
+fn write_query_heading(out : StringBuilder, i : Int32) -> Unit {
+  if i > 0 {
+    out.write_string("\n")
+  }
+  out.write_string("query \{i + 1}\n")
 }
 
 ///|
@@ -199,6 +249,16 @@ pub fn run(
   let path = match opts.get("points") {
     Some(p) => p
     None => raise Usage("--points is required\n" + usage)
+  }
+  let queries_path = opts.get("queries")
+  let batch = queries_path is Some(_)
+  if batch {
+    if opts.contains("query") || opts.contains("box") || opts.contains("pairs") {
+      raise Usage("--queries cannot be combined with --query, --box or --pairs")
+    }
+    if opts.contains("k") && opts.contains("radius") {
+      raise Usage("use only one of --k and --radius with --queries")
+    }
   }
   let metric = match opts.get("metric").unwrap_or("l2") {
     "l1" | "manhattan" => @kdtree.Metric::Manhattan
@@ -274,27 +334,45 @@ pub fn run(
     }
     return out.to_string()
   }
-  let q = match opts.get("query") {
-    Some(s) => parse_vector(s, "--query")
-    None =>
-      raise Usage("one of --query, --box or --pairs is required\n" + usage)
-  }
-  if q.length() != dim {
-    raise Usage("--query needs \{dim} coordinates (\{table.columns.join(",")})")
+  let queries = match queries_path {
+    Some(p) => {
+      let text = read_file(p) catch { _ => raise Usage("cannot read \{p}") }
+      read_queries(text, dim)
+    }
+    None => {
+      let q = match opts.get("query") {
+        Some(s) => parse_vector(s, "--query")
+        None =>
+          raise Usage(
+            "one of --query, --queries, --box or --pairs is required\n" + usage,
+          )
+      }
+      if q.length() != dim {
+        raise Usage(
+          "--query needs \{dim} coordinates (\{table.columns.join(",")})",
+        )
+      }
+      [q]
+    }
   }
   if opts.get("radius") is Some(rs) {
     let r = @string.parse_double(rs) catch {
       _ => raise Usage("--radius needs a number")
     }
-    let found = tree.within_radius(q, r, metric~) catch {
+    let results = tree.radius_many(queries, r, metric~) catch {
       _ => raise Usage("--radius needs r >= 0")
     }
-    out.write_string(
-      "\{found.length()} of \{table.points.n} points within \{rs} (\{metric_name})\n",
-    )
-    for idx in found {
-      let d = metric.distance(table.points.point(idx), q)
-      out.write_string("\{pad(table.labels[idx], w)}\{fmt(d)}\n")
+    for i, found in results {
+      if batch {
+        write_query_heading(out, i)
+      }
+      out.write_string(
+        "\{found.length()} of \{table.points.n} points within \{rs} (\{metric_name})\n",
+      )
+      for idx in found {
+        let d = metric.distance(table.points.point(idx), queries[i])
+        out.write_string("\{pad(table.labels[idx], w)}\{fmt(d)}\n")
+      }
     }
     return out.to_string()
   }
@@ -305,17 +383,22 @@ pub fn run(
       }
     None => 1
   }
-  let nn = tree.knn(q, k, metric~) catch {
+  let results = tree.knn_many(queries, k, metric~) catch {
     _ => raise Usage("--k must be at least 1")
   }
-  out.write_string(
-    "\{nn.length()} nearest of \{table.points.n} points (\{metric_name})\n",
-  )
-  out.write_string("rank  \{pad("label", w)}distance\n")
-  for r in 0..<nn.length() {
+  for i, nn in results {
+    if batch {
+      write_query_heading(out, i)
+    }
     out.write_string(
-      "\{pad((r + 1).to_string(), 6)}\{pad(table.labels[nn[r].index], w)}\{fmt(nn[r].distance)}\n",
+      "\{nn.length()} nearest of \{table.points.n} points (\{metric_name})\n",
     )
+    out.write_string("rank  \{pad("label", w)}distance\n")
+    for r in 0..<nn.length() {
+      out.write_string(
+        "\{pad((r + 1).to_string(), 6)}\{pad(table.labels[nn[r].index], w)}\{fmt(nn[r].distance)}\n",
+      )
+    }
   }
   out.to_string()
 }

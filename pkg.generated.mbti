@@ -29,10 +29,12 @@ pub struct KdTree {
 pub fn KdTree::count_within(Self, FixedArray[Double], Double, metric? : Metric) -> Int32 raise KdError
 pub fn KdTree::depth(Self) -> Int32
 pub fn KdTree::knn(Self, FixedArray[Double], Int32, metric? : Metric, upper_bound? : Double) -> Array[Neighbor] raise KdError
+pub fn KdTree::knn_many(Self, Array[FixedArray[Double]], Int32, metric? : Metric, upper_bound? : Double) -> Array[Array[Neighbor]] raise KdError
 pub fn KdTree::knn_with_stats(Self, FixedArray[Double], Int32, metric? : Metric, upper_bound? : Double) -> (Array[Neighbor], SearchStats) raise KdError
 pub fn KdTree::new(Points, leaf_size? : Int32) -> Self raise KdError
 pub fn KdTree::node_count(Self) -> Int32
 pub fn KdTree::pairs_within(Self, Double, metric? : Metric) -> Array[(Int32, Int32)] raise KdError
+pub fn KdTree::radius_many(Self, Array[FixedArray[Double]], Double, metric? : Metric) -> Array[Array[Int32]] raise KdError
 pub fn KdTree::within_box(Self, FixedArray[Double], FixedArray[Double]) -> Array[Int32] raise KdError
 pub fn KdTree::within_radius(Self, FixedArray[Double], Double, metric? : Metric) -> Array[Int32] raise KdError
 
