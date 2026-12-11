@@ -197,8 +197,74 @@ Brute-force search computes 20,000 distances per query.
 | 5 | 173.06 | 66.005 |
 | 8 | 804.675 | 255.39 |
 
-The growth with dimension is the curse of dimensionality: k-d trees shine in low dimensions; for
-hundreds of dimensions use an approximate index.
+### Performance
+
+These release-mode measurements were taken on the author's Windows laptop (Intel Core
+i9-14900HX) with Moon `0.1.20261207` (`454d7df`, 2026-12-07). The `wasm-gc` target ran with the
+matching `moonrun` and the `js` target ran with Node.js v24.15.0.
+
+```bash
+moon run --frozen --release --target wasm-gc examples/bench
+moon run --frozen --release --target js examples/bench
+```
+
+The benchmark generates points and 64 query vectors with a fixed ChaCha8 seed. Each coordinate
+is uniform in `[0, 1)`. Both methods use the same Euclidean queries, and the tree uses
+`leaf_size = 16`. Build time averages five calls to `KdTree::new` after one warm-up build.
+Point generation and conversion to `Points` are outside the timed region.
+
+For each k, an untimed pass checks that `knn` and `brute_knn` return identical indices,
+ordering and distances. The tree then gets 64 more untimed passes. The mean query time is
+the elapsed time from the `@bench` monotonic clock divided by the number of queries, with
+256 timed passes for the tree and three for brute force. The `brute_knn` baseline scans and
+sorts all points for each query and requires no build step.
+
+#### `wasm-gc`
+
+| Points | Dimensions | k | KD-tree build (ms) | KD-tree query (µs) | Brute-force query (µs) | Query speedup |
+|---:|---:|---:|---:|---:|---:|---:|
+| 10,000 | 2 | 1 | 0.93 | 0.578 | 729.93 | 1,262× |
+| 10,000 | 2 | 5 | 0.93 | 0.625 | 741.36 | 1,186× |
+| 10,000 | 3 | 1 | 1.00 | 0.648 | 770.18 | 1,189× |
+| 10,000 | 3 | 5 | 1.00 | 1.193 | 755.99 | 634× |
+| 10,000 | 5 | 1 | 1.17 | 1.928 | 753.56 | 391× |
+| 10,000 | 5 | 5 | 1.17 | 4.219 | 755.40 | 179× |
+| 10,000 | 8 | 1 | 1.67 | 11.827 | 784.42 | 66× |
+| 10,000 | 8 | 5 | 1.67 | 20.970 | 784.62 | 37× |
+| 100,000 | 2 | 1 | 10.56 | 0.763 | 10290.75 | 13,494× |
+| 100,000 | 2 | 5 | 10.56 | 0.687 | 10541.95 | 15,345× |
+| 100,000 | 3 | 1 | 12.37 | 0.870 | 10499.24 | 12,065× |
+| 100,000 | 3 | 5 | 12.37 | 1.601 | 10204.52 | 6,373× |
+| 100,000 | 5 | 1 | 16.87 | 3.384 | 10430.75 | 3,083× |
+| 100,000 | 5 | 5 | 16.87 | 6.826 | 10680.46 | 1,565× |
+| 100,000 | 8 | 1 | 21.61 | 25.333 | 10856.54 | 429× |
+| 100,000 | 8 | 5 | 21.61 | 47.503 | 10867.25 | 229× |
+
+#### `js`
+
+| Points | Dimensions | k | KD-tree build (ms) | KD-tree query (µs) | Brute-force query (µs) | Query speedup |
+|---:|---:|---:|---:|---:|---:|---:|
+| 10,000 | 2 | 1 | 1.89 | 0.939 | 974.94 | 1,039× |
+| 10,000 | 2 | 5 | 1.89 | 1.036 | 988.46 | 954× |
+| 10,000 | 3 | 1 | 2.01 | 1.020 | 956.72 | 938× |
+| 10,000 | 3 | 5 | 2.01 | 2.132 | 958.14 | 449× |
+| 10,000 | 5 | 1 | 2.49 | 3.212 | 992.49 | 309× |
+| 10,000 | 5 | 5 | 2.49 | 6.755 | 966.94 | 143× |
+| 10,000 | 8 | 1 | 3.56 | 17.208 | 994.13 | 58× |
+| 10,000 | 8 | 5 | 3.56 | 31.386 | 999.78 | 32× |
+| 100,000 | 2 | 1 | 20.84 | 1.197 | 14264.42 | 11,914× |
+| 100,000 | 2 | 5 | 20.84 | 1.576 | 13969.32 | 8,861× |
+| 100,000 | 3 | 1 | 24.82 | 1.355 | 14007.92 | 10,340× |
+| 100,000 | 3 | 5 | 24.82 | 3.230 | 14207.57 | 4,399× |
+| 100,000 | 5 | 1 | 31.65 | 5.654 | 14129.72 | 2,499× |
+| 100,000 | 5 | 5 | 31.65 | 20.203 | 18182.76 | 900× |
+| 100,000 | 8 | 1 | 46.14 | 37.840 | 14455.91 | 382× |
+| 100,000 | 8 | 5 | 46.14 | 121.351 | 19199.50 | 158× |
+
+Across both targets, the tree queried about 450× to 15,350× faster than the library's
+`brute_knn` in 2–3 dimensions and about 32× to 429× faster in 8 dimensions. The speedup drops
+as the search ball around the query intersects more node boxes in higher dimensions,
+so the tree prunes fewer subtrees.
 
 ## How it is verified
 
@@ -269,8 +335,9 @@ author's, and every result is checked by the tests above.
   `query_ball_point` on scaled coordinates for rectangular queries (BSD-3-Clause).
 * NumPy 2.2.6 — seeded random point sets and query coordinates for the golden data, including
   the synthetic integer grids with duplicates and the 20-D boundary dataset (BSD-3-Clause).
-* MoonBit core, `json` and `random` — CLI JSON serialization and parsing, and seeded sampling
-  for the randomized CLI comparisons (Apache-2.0).
+* MoonBit core, `json`, `random` and `bench` — CLI JSON serialization and parsing, seeded
+  sampling for randomized CLI comparisons and synthetic benchmark inputs, and monotonic timing
+  for the benchmark (Apache-2.0).
 * J. L. Bentley (1975), "Multidimensional binary search trees used for associative searching",
   *Communications of the ACM* 18(9).
 * J. H. Friedman, J. L. Bentley, R. A. Finkel (1977), "An algorithm for finding best matches in
