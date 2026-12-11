@@ -128,3 +128,24 @@ fn check_pairs(
     assert_eq(got[k], (want[2 * k], want[2 * k + 1]), msg="pair \{k}")
   }
 }
+
+///|
+fn check_count_neighbors(
+  points : @kdtree.Points,
+  other : @kdtree.Points?,
+  metric : @kdtree.Metric,
+  scalar_radius : Double,
+  scalar_count : Int64,
+  radii : Array[Double],
+  cumulative : Array[Int64],
+) -> Unit raise Error {
+  for (left_size, right_size) in [(1, 4), (4, 1), (32, 32)] {
+    let tree = @kdtree.KdTree::new(points, leaf_size=left_size)
+    let right = match other {
+      Some(pts) => @kdtree.KdTree::new(pts, leaf_size=right_size)
+      None => tree
+    }
+    assert_eq(tree.count_neighbors(right, scalar_radius, metric~), scalar_count)
+    assert_eq(tree.count_neighbors_many(right, radii, metric~), cumulative)
+  }
+}

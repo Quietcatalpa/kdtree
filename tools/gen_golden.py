@@ -2,6 +2,7 @@
 
 from golden_cli import write_cli_goldens, write_quickstart_golden
 from golden_common import GOLDEN
+from golden_count_neighbors import write_count_neighbors_goldens
 from golden_numeric import (
     write_boundary_goldens,
     write_distance_goldens,
@@ -19,6 +20,7 @@ def main():
         + write_distance_goldens()
         + write_cli_goldens()
         + write_quickstart_golden()
+        + write_count_neighbors_goldens()
     )
     print(f"{total} golden tests total")
 

@@ -1,0 +1,5 @@
+import {
+  "Quietcatalpa/kdtree",
+}
+
+pkgtype(kind: "executable")
