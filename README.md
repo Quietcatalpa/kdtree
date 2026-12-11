@@ -380,6 +380,10 @@ moon test --frozen
 
 ## Development notes
 
+The root package keeps point storage in `points.mbt`, distance calculations in `metric.mbt`,
+and query argument checks in `validation.mbt`. The exhaustive queries in `brute.mbt` share
+argument checks with the tree and scan each point independently of tree traversal.
+
 AI tools were used to help write code, tests and documentation. The design (sliding-midpoint
 tree, deterministic tie order, brute-force reference) and the verification method are the
 author's, and every result is checked by the tests above.

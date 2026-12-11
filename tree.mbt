@@ -210,6 +210,25 @@ fn KdTree::box_distance(
 }
 
 ///|
+/// A neighbour found by a query: its index in the input and its distance.
+#derive(Debug, Eq)
+pub struct Neighbor {
+  index : Int32
+  distance : Double
+}
+
+///|
+/// Orders neighbours by distance, then by index (so ties are deterministic).
+pub fn Neighbor::compare_to(self : Neighbor, other : Neighbor) -> Int32 {
+  let c = self.distance.compare(other.distance)
+  if c != 0 {
+    c
+  } else {
+    self.index.compare(other.index)
+  }
+}
+
+///|
 /// The current best candidates, sorted by (distance, index).
 priv struct Best {
   k : Int32
@@ -327,16 +346,6 @@ pub fn KdTree::knn_many(
     check_knn_args(k, upper_bound)
   }
   queries.map(q => self.knn(q, k, metric~, upper_bound~))
-}
-
-///|
-fn check_knn_args(k : Int32, upper_bound : Double) -> Unit raise KdError {
-  if k < 1 {
-    raise BadArgument("k must be at least 1, got \{k}")
-  }
-  if upper_bound.is_nan() || upper_bound <= 0.0 {
-    raise BadArgument("upper_bound must be positive")
-  }
 }
 
 ///|

@@ -33,19 +33,6 @@ fn random_points(
 }
 
 ///|
-fn same(a : Array[@kdtree.Neighbor], b : Array[@kdtree.Neighbor]) -> Bool {
-  if a.length() != b.length() {
-    return false
-  }
-  for i in 0..<a.length() {
-    if a[i].index != b[i].index || a[i].distance != b[i].distance {
-      return false
-    }
-  }
-  true
-}
-
-///|
 test "tree k-NN equals brute force on random and tie-heavy data" {
   let rng = { s: 2026UL, }
   let metrics = [
@@ -70,11 +57,9 @@ test "tree k-NN equals brute force on random and tie-heavy data" {
       })
       for metric in metrics {
         for k in [1, 3, 10] {
+          let got = tree.knn(q, k, metric~)
           let want = @kdtree.brute_knn(pts, q, k, metric~)
-          assert_true(
-            same(tree.knn(q, k, metric~), want),
-            msg="trial \{trial} k \{k}",
-          )
+          assert_eq(got, want, msg="trial \{trial} k \{k}")
           checked = checked + 1
         }
       }
@@ -143,6 +128,38 @@ test "argument errors" {
     _ => "other"
   }
   inspect(r2, content="BadArgument")
+
+  let wrong_dim : FixedArray[Double] = [0.0]
+  let dimension_error = @kdtree.KdError::DimensionMismatch(expected=2, got=1)
+  assert_eq(batch_error(() => ignore(tree.knn(wrong_dim, 0))), dimension_error)
+  assert_eq(
+    batch_error(() => ignore(tree.knn(wrong_dim, 1, upper_bound=0.0))),
+    dimension_error,
+  )
+  assert_eq(
+    batch_error(() => ignore(@kdtree.brute_knn(pts, wrong_dim, 0))),
+    dimension_error,
+  )
+  assert_eq(
+    batch_error(() => ignore(tree.knn([0.0, 0.0], 0, upper_bound=0.0))),
+    BadArgument("k must be at least 1, got 0"),
+  )
+
+  let nan = @double.not_a_number
+  let nonfinite_corner = @kdtree.KdError::NotFinite(point=-1, dim=1)
+  let boxes : Array[(FixedArray[Double], FixedArray[Double], @kdtree.KdError)] = [
+    ([1.0, nan], wrong_dim, nonfinite_corner),
+    ([1.0, 0.0], [0.0, nan], nonfinite_corner),
+    ([1.0, 0.0], wrong_dim, dimension_error),
+    ([1.0, 1.0], [0.0, 0.0], BadArgument("box has lo > hi in dimension 0")),
+  ]
+  for (lo, hi, expected) in boxes {
+    assert_eq(batch_error(() => ignore(tree.within_box(lo, hi))), expected)
+    assert_eq(
+      batch_error(() => ignore(@kdtree.brute_box(pts, lo, hi))),
+      expected,
+    )
+  }
 }
 
 ///|

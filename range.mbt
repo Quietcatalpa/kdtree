@@ -114,13 +114,6 @@ pub fn KdTree::radius_many(
 }
 
 ///|
-fn check_radius_arg(r : Double) -> Unit raise KdError {
-  if r < 0.0 || r.is_nan() {
-    raise BadArgument("radius must be non-negative")
-  }
-}
-
-///|
 fn KdTree::box_search(
   self : KdTree,
   lo : FixedArray[Double],
@@ -185,13 +178,7 @@ pub fn KdTree::within_box_with_stats(
   lo : FixedArray[Double],
   hi : FixedArray[Double],
 ) -> (Array[Int32], SearchStats) raise KdError {
-  check_query(self.points, lo)
-  check_query(self.points, hi)
-  for j in 0..<self.points.dim {
-    if lo[j] > hi[j] {
-      raise BadArgument("box has lo > hi in dimension \{j}")
-    }
-  }
+  check_box_args(self.points, lo, hi)
   let out : Array[Int32] = []
   let stats : SearchStats = { nodes_visited: 0, distance_evals: 0, }
   if self.points.n > 0 {
