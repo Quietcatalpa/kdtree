@@ -147,7 +147,7 @@ test "JSON supports infinite radius and empty pair results" {
         "query": [0],
         "neighbors": [
           { "index": 0, "label": "0", "distance": 0 },
-          { "index": 1, "label": "1", "distance": "Infinity" },
+          { "index": 1, "label": "1", "distance": 1.0e200 },
         ],
         "stats": { "nodes_visited": 1, "distance_evals": 0 },
       },
@@ -165,6 +165,38 @@ test "JSON supports infinite radius and empty pair results" {
     "stats": { "nodes_visited": 0, "distance_evals": 0 },
   }
   assert_eq(pairs, want_pairs)
+}
+
+///|
+test "JSON preserves the columns and query rows of a header-only points CSV" {
+  let got = run_json(
+    "label,x,y\n",
+    [
+      "--label", "label", "--cols", "y,x", "--queries", "queries.csv", "--radius",
+      "1",
+    ],
+    queries="1,2\n3,4",
+  )
+  let want : Json = {
+    "mode": "radius",
+    "columns": ["y", "x"],
+    "point_count": 0,
+    "metric": "l2",
+    "radius": 1,
+    "queries": [
+      {
+        "query": [1, 2],
+        "neighbors": [],
+        "stats": { "nodes_visited": 0, "distance_evals": 0 },
+      },
+      {
+        "query": [3, 4],
+        "neighbors": [],
+        "stats": { "nodes_visited": 0, "distance_evals": 0 },
+      },
+    ],
+  }
+  assert_eq(got, want)
 }
 
 ///|

@@ -29,8 +29,9 @@ pub(all) enum Metric {
 }
 
 ///|
-/// Accumulates one coordinate difference into a "reduced" distance: the sum
-/// of squares for L2 (no square root yet), the sum for L1, the max for Linf.
+/// Accumulates one coordinate difference: sum of squares for L2,
+/// sum of magnitudes for L1, maximum magnitude for L-infinity.
+#inline
 fn Metric::accumulate(self : Metric, acc : Double, diff : Double) -> Double {
   let a = diff.abs()
   match self {
@@ -41,31 +42,52 @@ fn Metric::accumulate(self : Metric, acc : Double, diff : Double) -> Double {
 }
 
 ///|
-/// Reduced distance to real distance.
-fn Metric::finish(self : Metric, reduced : Double) -> Double {
-  match self {
-    Euclidean => reduced.sqrt()
-    _ => reduced
+fn scaled_euclidean(
+  dim : Int32,
+  diff : (Int32) -> Double,
+  scale : Double,
+) -> Double {
+  let mut sum = 0.0
+  for j in 0..<dim {
+    let x = diff(j) * scale
+    sum += x * x
   }
+  sum.sqrt() / scale
 }
 
 ///|
-/// Real distance to reduced distance (for comparing against radii).
-fn Metric::reduce(self : Metric, d : Double) -> Double {
-  match self {
-    Euclidean => d * d
-    _ => d
+#inline
+fn Metric::distance_by(
+  self : Metric,
+  dim : Int32,
+  diff : (Int32) -> Double,
+) -> Double {
+  let mut sum = 0.0
+  for j in 0..<dim {
+    sum = self.accumulate(sum, diff(j))
   }
-}
-
-///|
-/// All metrics have the same set of exact matches. Comparing coordinate
-/// differences directly at zero avoids underflow when squaring for L2.
-fn Metric::for_radius(self : Metric, r : Double) -> Metric {
-  if r == 0.0 {
-    Chebyshev
+  if self != Euclidean {
+    return sum
+  }
+  // Scale by exact powers of two before squaring at either end of the range.
+  // Keep the three ranges ordered across rounding at the cutoffs, so that
+  // the distances to the box corners still bound every point in the box.
+  if sum < 0x1.0p-900 {
+    let d = scaled_euclidean(dim, diff, 0x1.0p700)
+    if d < 0x1.0p-450 {
+      d
+    } else {
+      0x1.0p-450
+    }
+  } else if sum > 0x1.0p900 {
+    let d = scaled_euclidean(dim, diff, 0x1.0p-700)
+    if d > 0x1.0p450 {
+      d
+    } else {
+      0x1.0p450
+    }
   } else {
-    self
+    sum.sqrt()
   }
 }
 
@@ -76,11 +98,7 @@ pub fn Metric::distance(
   a : FixedArray[Double],
   b : FixedArray[Double],
 ) -> Double {
-  let mut acc = 0.0
-  for j in 0..<a.length() {
-    acc = self.accumulate(acc, a[j] - b[j])
-  }
-  self.finish(acc)
+  self.distance_by(a.length(), j => a[j] - b[j])
 }
 
 ///|
@@ -125,19 +143,15 @@ pub fn Points::point(self : Points, i : Int32) -> FixedArray[Double] {
 }
 
 ///|
-/// Reduced distance from point `i` to `q`.
-fn Points::reduced_to(
+/// Distance from point `i` to `q`.
+fn Points::distance_to(
   self : Points,
   i : Int32,
   q : FixedArray[Double],
   metric : Metric,
 ) -> Double {
-  let mut acc = 0.0
   let base = i * self.dim
-  for j in 0..<self.dim {
-    acc = metric.accumulate(acc, self.coords[base + j] - q[j])
-  }
-  acc
+  metric.distance_by(self.dim, j => self.coords[base + j] - q[j])
 }
 
 ///|
@@ -186,7 +200,7 @@ pub fn brute_knn(
   }
   let all = Array::makei(points.n, i => {
     index: i,
-    distance: metric.finish(points.reduced_to(i, q, metric)),
+    distance: points.distance_to(i, q, metric),
   })
   all.sort_by((a, b) => a.compare_to(b))
   if all.length() > k {
@@ -204,14 +218,10 @@ pub fn brute_radius(
   metric~ : Metric = Euclidean,
 ) -> Array[Int32] raise KdError {
   check_query(points, q)
-  if r < 0.0 || r.is_nan() {
-    raise BadArgument("radius must be non-negative")
-  }
-  let metric = metric.for_radius(r)
-  let rr = metric.reduce(r)
+  check_radius_arg(r)
   let out : Array[Int32] = []
   for i in 0..<points.n {
-    if points.reduced_to(i, q, metric) <= rr {
+    if points.distance_to(i, q, metric) <= r {
       out.push(i)
     }
   }

@@ -190,30 +190,27 @@ pub fn KdTree::depth(self : KdTree) -> Int32 {
 }
 
 ///|
-/// Reduced distance from `q` to the nearest point of a node's box.
-fn KdTree::box_reduced(
+/// Distance from `q` to the nearest point of a node's box.
+fn KdTree::box_distance(
   self : KdTree,
   id : Int32,
   q : FixedArray[Double],
   metric : Metric,
 ) -> Double {
   let nd = self.nodes[id]
-  let mut acc = 0.0
-  for j in 0..<self.points.dim {
-    let diff = if q[j] < nd.lo[j] {
+  metric.distance_by(self.points.dim, j => {
+    if q[j] < nd.lo[j] {
       nd.lo[j] - q[j]
     } else if q[j] > nd.hi[j] {
       q[j] - nd.hi[j]
     } else {
       0.0
     }
-    acc = metric.accumulate(acc, diff)
-  }
-  acc
+  })
 }
 
 ///|
-/// The current best candidates, sorted by (reduced distance, index).
+/// The current best candidates, sorted by (distance, index).
 priv struct Best {
   k : Int32
   dist : Array[Double]
@@ -281,14 +278,14 @@ fn KdTree::knn_search(
       for p in nd.start..<nd.end {
         let i = self.index[p]
         stats.distance_evals = stats.distance_evals + 1
-        let d = self.points.reduced_to(i, q, metric)
+        let d = self.points.distance_to(i, q, metric)
         if d < bound && best.accepts(d, i) {
           best.insert(d, i)
         }
       }
     } else {
-      let dl = self.box_reduced(nd.left, q, metric)
-      let dr = self.box_reduced(nd.right, q, metric)
+      let dl = self.box_distance(nd.left, q, metric)
+      let dr = self.box_distance(nd.right, q, metric)
       if dl <= dr {
         stack.push((nd.right, dr))
         stack.push((nd.left, dl))
@@ -363,16 +360,11 @@ pub fn KdTree::knn_with_stats(
   check_knn_args(k, upper_bound)
   let best : Best = { k, dist: [], idx: [], }
   if self.points.n > 0 {
-    let bound = if upper_bound.is_inf() {
-      upper_bound
-    } else {
-      metric.reduce(upper_bound)
-    }
-    self.knn_search(q, metric, bound, best, stats)
+    self.knn_search(q, metric, upper_bound, best, stats)
   }
   let found = Array::makei(best.dist.length(), r => {
     index: best.idx[r],
-    distance: metric.finish(best.dist[r]),
+    distance: best.dist[r],
   })
   (found, stats)
 }

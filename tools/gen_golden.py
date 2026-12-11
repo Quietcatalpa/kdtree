@@ -298,6 +298,81 @@ test "golden boundary {name} zero-width boxes" {{
     return count
 
 
+def write_distance_goldens():
+    """Query an integer grid before rescaling all coordinates and distances.
+
+    Minkowski distances are homogeneous. Using binary exponents keeps this
+    conversion exact while avoiding SciPy's L2 square overflow and underflow.
+    """
+    points = [[0, 0], [3, 4], [-3, 4], [6, 8], [0, 0], [1, 0], [0, 2], [0, 4]]
+    queries = [[0, 0], [3, 4], [8, 8]]
+    tree = cKDTree(points)
+    k = tree.n
+    leaf_sizes = [1, 4, 32]
+    payload = dict(scipy=scipy.__version__, leaf_sizes=leaf_sizes, cases={})
+    body = []
+    count = 0
+    for name, exponent in [("small", -650), ("unit", 0), ("large", 650)]:
+        def rescale_rows(rows):
+            return [[math.ldexp(value, exponent) for value in row] for row in rows]
+
+        scaled_points = rescale_rows(points)
+        scaled_queries = rescale_rows(queries)
+        case = dict(scale_exponent=exponent, points=scaled_points, queries=scaled_queries, metrics={})
+        payload["cases"][name] = case
+        body.append(f"""
+///|
+fn distance_points_{name}() -> @kdtree.Points raise {{
+  @kdtree.Points::from_rows({mbt_rows(scaled_points, mbt_floats)})
+}}
+
+///|
+fn distance_queries_{name}() -> Array[FixedArray[Double]] {{
+  {mbt_rows(scaled_queries, mbt_floats)}
+}}
+""")
+        for (p, metric), radius in zip(METRICS, [5.0, 7.0, 4.0], strict=True):
+            indices, distances = sorted_knn(tree, queries, k, p)
+            bounded_indices, bounded_distances = sorted_knn(tree, queries, k, p, bound=radius)
+            inside = tree.query_ball_point(queries, radius, p=p, return_sorted=True).tolist()
+            pairs = sorted(tree.query_pairs(radius, p=p))
+            bound = math.ldexp(radius, exponent)
+            distances = rescale_rows(distances)
+            bounded_distances = rescale_rows(bounded_distances)
+            case["metrics"][metric] = dict(
+                p=str(p), bound=bound, knn=dict(i=indices, d=distances),
+                bounded_knn=dict(i=bounded_indices, d=bounded_distances),
+                radius_indices=inside, pairs=pairs,
+            )
+            body.append(f"""
+///|
+test "golden distance {name} {metric} strict k-NN and inclusive radius and pairs" {{
+  let points = distance_points_{name}()
+  let queries = distance_queries_{name}()
+  let metric = @kdtree.Metric::{metric}
+  let bound = {mbt_float(bound)}
+  for leaf_size in {leaf_sizes} {{
+    check_knn_many(points, queries, {k}, metric, @double.infinity,
+      {mbt_rows(indices, mbt_ints)}, {mbt_rows(distances, mbt_floats)},
+      leaf_size~, relative_tolerance=0.0)
+    check_knn_many(points, queries, {k}, metric, bound,
+      {mbt_rows(bounded_indices, mbt_ints)}, {mbt_rows(bounded_distances, mbt_floats)},
+      leaf_size~, relative_tolerance=0.0)
+    check_radius_many(points, queries, bound, metric, {mbt_rows(inside, mbt_ints)}, leaf_size~)
+    check_pairs(points, bound, metric, {mbt_ints(i for pair in pairs for i in pair)}, leaf_size~)
+  }}
+}}
+""")
+            count += 1
+    path = ROOT / "golden_distance_gen_test.mbt"
+    path.write_text(HEADER + "".join(body), encoding="utf-8", newline="\n")
+    (GOLDEN / "distance_scales.json").write_text(
+        json.dumps(payload) + "\n", encoding="utf-8", newline="\n",
+    )
+    print("wrote", path.relative_to(ROOT), f"({count} golden tests)")
+    return count
+
+
 def write_cli_goldens():
     rng = np.random.default_rng(20261214)
     points = rng.integers([-8, -5], [9, 6], size=(18, 2))
@@ -498,9 +573,13 @@ test "golden kdtree {name} pairs {metric}" {{
     print("wrote", path.relative_to(ROOT), f"({count + batch_count} golden tests, {batch_count} batch)")
     traversal_count = write_traversal_goldens()
     boundary_count = write_boundary_goldens()
+    distance_count = write_distance_goldens()
     cli_count = write_cli_goldens()
     quickstart_count = write_quickstart_golden()
-    total = count + batch_count + traversal_count + boundary_count + cli_count + quickstart_count
+    total = (
+        count + batch_count + traversal_count + boundary_count + distance_count
+        + cli_count + quickstart_count
+    )
     print(f"{total} golden tests total")
 
 

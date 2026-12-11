@@ -18,6 +18,7 @@ fn reader(path : String) -> String raise {
     "text.csv" => "121.5,37.5\n116.4,west"
     "nonfinite.csv" => "121.5,inf"
     "empty.csv" => "\r\n  \n"
+    "header.csv" => "lon,lat\r\n \n"
     _ => fail("no such file")
   }
 }
@@ -196,13 +197,86 @@ test "invalid batch files and conflicting options report usage errors" {
     "error: --queries line 1: coordinates must be finite",
   )
   assert_eq(run(args + ["empty.csv"]), "error: the queries file is empty")
-  let conflict = "error: --queries cannot be combined with --query, --box or --pairs"
+  let conflict = "error: use only one of --query, --queries, --box or --pairs"
   assert_eq(run(args + ["queries.csv", "--query", "1,2"]), conflict)
   assert_eq(run(args + ["queries.csv", "--box", "1,2:3,4"]), conflict)
   assert_eq(run(args + ["queries.csv", "--pairs", "1"]), conflict)
   assert_eq(
     run(args + ["queries.csv", "--k", "1", "--radius", "1"]),
-    "error: use only one of --k and --radius with --queries",
+    "error: use only one of --k and --radius",
+  )
+}
+
+///|
+test "query modes and their option conflicts are checked in both argument orders" {
+  let base = ["--points", "cities.csv", "--label", "city"]
+  let modes = [
+    ["--query", "1,2"],
+    ["--queries", "queries.csv"],
+    ["--box", "0,0:1,2"],
+    ["--pairs", "1"],
+  ]
+  for i in 0..<modes.length() {
+    for j in 0..<modes.length() {
+      if i != j {
+        assert_eq(
+          run(base + modes[i] + modes[j]),
+          "error: use only one of --query, --queries, --box or --pairs",
+        )
+      }
+    }
+  }
+  for args in [modes[0], modes[1]] {
+    for
+      options in [["--k", "1", "--radius", "1"], ["--radius", "1", "--k", "1"]] {
+      assert_eq(
+        run(base + args + options),
+        "error: use only one of --k and --radius",
+      )
+    }
+  }
+  for args in [modes[2], modes[3]] {
+    for options in [["--k", "1"], ["--radius", "1"]] {
+      assert_eq(
+        run(base + args + options),
+        "error: --k and --radius are only valid with --query or --queries",
+      )
+    }
+  }
+}
+
+///|
+test "empty points CSV and header-only dimensions are reported consistently" {
+  assert_eq(
+    run(["--points", "empty.csv", "--query", "1,2"]),
+    "error: the points file is empty",
+  )
+  let args = ["--points", "header.csv"]
+  assert_eq(
+    run(args + ["--query", "1,2"]),
+    "0 nearest of 0 points (L2)\nrank  label  distance\n",
+  )
+  assert_eq(
+    run(args + ["--query", "1,2", "--radius", "1"]),
+    "0 of 0 points within 1 (L2)\n",
+  )
+  assert_eq(run(args + ["--box", "1,2:3,4"]), "0 of 0 points inside the box\n")
+  assert_eq(run(args + ["--box", "3,4:1,2"]), "error: --box needs lo <= hi")
+  assert_eq(
+    run(args + ["--query", "1"]),
+    "error: --query needs 2 coordinates (lon,lat)",
+  )
+  assert_eq(
+    run(args + ["--queries", "wrong_dim.csv"]),
+    "error: --queries line 3: expected 2 coordinates, got 1",
+  )
+  assert_eq(
+    run(args + ["--query", "1,2", "--k", "0"]),
+    "error: --k must be at least 1",
+  )
+  assert_eq(
+    run(args + ["--queries", "queries.csv", "--radius", "-1"]),
+    "error: --radius needs r >= 0",
   )
 }
 

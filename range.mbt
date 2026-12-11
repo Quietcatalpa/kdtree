@@ -4,21 +4,23 @@
 // inside the query region are reported without testing each point.
 
 ///|
-/// Reduced distance from `q` to the farthest corner of a node's box.
-fn KdTree::box_far_reduced(
+/// Distance from `q` to the farthest corner of a node's box.
+fn KdTree::box_far_distance(
   self : KdTree,
   id : Int32,
   q : FixedArray[Double],
   metric : Metric,
 ) -> Double {
   let nd = self.nodes[id]
-  let mut acc = 0.0
-  for j in 0..<self.points.dim {
+  metric.distance_by(self.points.dim, j => {
     let a = (q[j] - nd.lo[j]).abs()
     let b = (q[j] - nd.hi[j]).abs()
-    acc = metric.accumulate(acc, if a > b { a } else { b })
-  }
-  acc
+    if a > b {
+      a
+    } else {
+      b
+    }
+  })
 }
 
 ///|
@@ -33,18 +35,18 @@ fn KdTree::collect_all(self : KdTree, id : Int32, out : Array[Int32]) -> Unit {
 fn KdTree::radius_search(
   self : KdTree,
   q : FixedArray[Double],
-  rr : Double,
+  r : Double,
   metric : Metric,
   out : Array[Int32],
   stats : SearchStats,
 ) -> Unit {
   let stack = [0]
   while stack.pop() is Some(id) {
-    if self.box_reduced(id, q, metric) > rr {
+    if self.box_distance(id, q, metric) > r {
       continue
     }
     stats.nodes_visited += 1
-    if self.box_far_reduced(id, q, metric) <= rr {
+    if self.box_far_distance(id, q, metric) <= r {
       // every corner is within reach, so every point is
       self.collect_all(id, out)
       continue
@@ -54,7 +56,7 @@ fn KdTree::radius_search(
       for p in nd.start..<nd.end {
         let i = self.index[p]
         stats.distance_evals += 1
-        if self.points.reduced_to(i, q, metric) <= rr {
+        if self.points.distance_to(i, q, metric) <= r {
           out.push(i)
         }
       }
@@ -90,8 +92,7 @@ pub fn KdTree::within_radius_with_stats(
   let out : Array[Int32] = []
   let stats : SearchStats = { nodes_visited: 0, distance_evals: 0, }
   if self.points.n > 0 {
-    let metric = metric.for_radius(r)
-    self.radius_search(q, metric.reduce(r), metric, out, stats)
+    self.radius_search(q, r, metric, out, stats)
   }
   out.sort()
   (out, stats)

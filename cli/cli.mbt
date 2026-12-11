@@ -306,15 +306,25 @@ pub fn run(
     Some(p) => p
     None => raise Usage("--points is required\n" + usage)
   }
-  let queries_path = opts.get("queries")
-  let batch = queries_path is Some(_)
-  if batch {
-    if opts.contains("query") || opts.contains("box") || opts.contains("pairs") {
-      raise Usage("--queries cannot be combined with --query, --box or --pairs")
+  let modes = ["query", "queries", "box", "pairs"].filter(mode => {
+    opts.contains(mode)
+  })
+  if modes.length() != 1 {
+    let flags = "--query, --queries, --box or --pairs"
+    if modes.is_empty() {
+      raise Usage("one of " + flags + " is required\n" + usage)
     }
-    if opts.contains("k") && opts.contains("radius") {
-      raise Usage("use only one of --k and --radius with --queries")
+    raise Usage("use only one of " + flags)
+  }
+  let mode = modes[0]
+  let has_k = opts.contains("k")
+  let has_radius = opts.contains("radius")
+  if mode == "box" || mode == "pairs" {
+    if has_k || has_radius {
+      raise Usage("--k and --radius are only valid with --query or --queries")
     }
+  } else if has_k && has_radius {
+    raise Usage("use only one of --k and --radius")
   }
   let metric = match opts.get("metric").unwrap_or("l2") {
     "l1" | "manhattan" => @kdtree.Metric::Manhattan
@@ -345,7 +355,16 @@ pub fn run(
     Chebyshev => "Linf"
   }
   let json_metric = Json::string(metric_name.to_lower())
-  let dim = table.points.dim
+  let dim = table.columns.length()
+  // A header-only table still describes its query columns, but its empty
+  // library point set has dimension zero.
+  let search_vector : (FixedArray[Double]) -> FixedArray[Double] = q => {
+    if table.points.n == 0 {
+      []
+    } else {
+      q
+    }
+  }
   if opts.get("pairs") is Some(rs) {
     let r = @string.parse_double(rs) catch {
       _ => raise Usage("--pairs needs a number")
@@ -399,7 +418,17 @@ pub fn run(
     if lo.length() != dim || hi.length() != dim {
       raise Usage("--box needs \{dim} coordinates per corner")
     }
-    let (found, stats) = tree.within_box_with_stats(lo, hi) catch {
+    if table.points.n == 0 {
+      for j in 0..<dim {
+        if lo[j] > hi[j] {
+          raise Usage("--box needs lo <= hi")
+        }
+      }
+    }
+    let (found, stats) = tree.within_box_with_stats(
+      search_vector(lo),
+      search_vector(hi),
+    ) catch {
       _ => raise Usage("--box needs lo <= hi")
     }
     if json_output {
@@ -421,19 +450,14 @@ pub fn run(
     }
     return out.to_string()
   }
-  let queries = match queries_path {
+  let batch = mode == "queries"
+  let queries = match opts.get("queries") {
     Some(p) => {
       let text = read_file(p) catch { _ => raise Usage("cannot read \{p}") }
       read_queries(text, dim)
     }
     None => {
-      let q = match opts.get("query") {
-        Some(s) => parse_vector(s, "--query")
-        None =>
-          raise Usage(
-            "one of --query, --queries, --box or --pairs is required\n" + usage,
-          )
-      }
+      let q = parse_vector(opts["query"], "--query")
       if q.length() != dim {
         raise Usage(
           "--query needs \{dim} coordinates (\{table.columns.join(",")})",
@@ -452,7 +476,9 @@ pub fn run(
     let r = @string.parse_double(rs) catch {
       _ => raise Usage("--radius needs a number")
     }
-    let results = queries.map(q => tree.within_radius_with_stats(q, r, metric~)) catch {
+    let results = queries.map(q => {
+      tree.within_radius_with_stats(search_vector(q), r, metric~)
+    }) catch {
       _ => raise Usage("--radius needs r >= 0")
     }
     if json_output {
@@ -495,7 +521,9 @@ pub fn run(
       }
     None => 1
   }
-  let results = queries.map(q => tree.knn_with_stats(q, k, metric~)) catch {
+  let results = queries.map(q => {
+    tree.knn_with_stats(search_vector(q), k, metric~)
+  }) catch {
     _ => raise Usage("--k must be at least 1")
   }
   if json_output {
