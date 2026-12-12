@@ -11,6 +11,7 @@ from golden_numeric import (
 )
 from golden_regular import write_regular_goldens
 from golden_periodic import write_periodic_goldens
+from golden_random import write_random_goldens
 
 
 def main():
@@ -24,6 +25,7 @@ def main():
         + write_quickstart_golden()
         + write_count_neighbors_goldens()
         + write_periodic_goldens()
+        + write_random_goldens()
         + write_dbscan_goldens()
     )
     print(f"{total} golden tests total")
