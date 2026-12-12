@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Validate CLI flags and missing values before selecting a query mode. Accept a UTF-8 BOM on the header and reject unterminated CSV quotes.
+
 ### Added
 
+- Added a Chinese guide with a tested reviewer workflow and benchmark details.
+- Reproducible cross-runtime benchmarks with checked results in `tools/compare.py`.
 - `Show` for `KdError`, so callers can print validation errors with the relevant dimensions or argument details.
 
 ### Documentation

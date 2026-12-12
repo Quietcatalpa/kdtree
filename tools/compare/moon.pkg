@@ -1,0 +1,6 @@
+import {
+  "Quietcatalpa/kdtree",
+  "moonbitlang/core/bench" @timing,
+}
+
+pkgtype(kind: "executable")

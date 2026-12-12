@@ -516,3 +516,39 @@ test "header-only CSV without boxsize preserves read_table dim and query outputs
     "0 pairs within 1 (L2) among 0 points\n",
   )
 }
+
+///|
+test "misspelling radius cannot silently select nearest" {
+  assert_eq(
+    run(["--points", "cities.csv", "--query", "1,2", "--raduis", "2"]),
+    "error: unknown option --raduis",
+  )
+  assert_eq(run(["--query", "--json"]), "error: --query requires a value")
+}
+
+///|
+test "UTF-8 BOM is not part of the first column name" {
+  let t = @cli.read_table("\uFEFF\"id\",x\nA,3", ["x"], Some("id"))
+  assert_eq(t.labels, ["A"])
+  assert_eq(t.points.at(0, 0), 3.0)
+}
+
+///|
+test "unfinished quotes cannot turn malformed input into valid points or queries" {
+  for
+    args in [
+      ["--points", "bad", "--query", "1"],
+      ["--points", "ok", "--queries", "bad_query"],
+    ] {
+    let message = @cli.run(args, path => {
+      match path {
+        "bad" => "x\n\"3"
+        "bad_query" => "\"3"
+        _ => "x\n1"
+      }
+    }) catch {
+      @cli.Usage(msg) => msg
+    }
+    assert_eq(message, "unclosed CSV quote")
+  }
+}

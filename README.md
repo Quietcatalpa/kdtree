@@ -1,5 +1,7 @@
 # kdtree
 
+[中文说明：README_zh.md](README_zh.md)
+
 Exact nearest-neighbour, radius, box, pair, and dual-tree neighbor-count queries for MoonBit using a static sliding-midpoint k-d tree under L1, L2, and L∞ metrics, with optional periodic boundaries.
 
 ## Quick start for reviewers / 评审快速上手
@@ -150,6 +152,8 @@ keep the same `moon.pkg` and replace `cmd/main/main.mbt` with the new program.
 | Structured CLI output | `@cli.run`, `@cli.read_table` | `--json` | Outputs `mode`, `columns`, `point_count`, results, and `stats` |
 
 ## Command line
+
+Unknown option names and flags supplied in place of values are rejected. A UTF-8 BOM on the points header is accepted. Quoted fields must close on the same line.
 
 Single k-NN query on a CSV table:
 
@@ -485,6 +489,55 @@ moon run --frozen examples/work_stats
 | 8 | 766.135 | 239.345 |
 
 ## Performance
+
+### Comparison with SciPy cKDTree
+
+Run `python tools/compare.py` with [the pinned dependencies](tools/requirements.txt)
+and MoonBit dependencies cached. [Recorded output](tools/compare/results.csv).
+Measured on the author's Windows laptop, Moon 0.1.20261207, Node 24.15.0,
+release mode, NumPy 2.2.6 and SciPy 1.15.3. Both sides use the same synthetic
+inputs (multiplicative generator, seed 20261212, multiplier 48271, modulus
+2147483647). Times exclude input generation, startup and compilation. We use
+one warmup and the median of three measurements, with single-threaded BLAS.
+
+All columns are milliseconds. Build measures one tree. The remaining columns
+measure one batch of 64 query points in Euclidean distance. k-NN and sorted
+radius queries average ten batches per measurement. Count measures one
+`count_neighbors` against a prebuilt tree of those same queries. The radius
+is 0.05 in a unit cube. Both use leaf size 16, with SciPy's `balanced_tree` and
+`compact_nodes` disabled. The runner checks the k=5 index sum and exact pair
+count, and MoonBit verifies the total number of radius hits.
+
+| n | d | Runtime | Build | k=1 | k=5 | Radius | Count |
+|---:|---:|:---|---:|---:|---:|---:|---:|
+| 10000 | 2 | SciPy | 1.1818 | 0.0948 | 0.1064 | 0.5424 | 0.9132 |
+| 10000 | 2 | wasm-gc | 1.2866 | 0.1091 | 0.3415 | 0.5871 | 8.0682 |
+| 10000 | 2 | JS | 2.3988 | 0.1072 | 0.1690 | 0.7429 | 4.6930 |
+| 10000 | 3 | SciPy | 1.1438 | 0.1040 | 0.1374 | 0.1586 | 1.0154 |
+| 10000 | 3 | wasm-gc | 1.6114 | 0.1902 | 0.3420 | 0.3628 | 4.8084 |
+| 10000 | 3 | JS | 3.6500 | 0.1351 | 0.2363 | 0.2228 | 7.1760 |
+| 10000 | 5 | SciPy | 1.1455 | 0.1767 | 0.2747 | 0.1109 | 1.8884 |
+| 10000 | 5 | wasm-gc | 1.9058 | 0.6613 | 0.7789 | 0.2030 | 7.7650 |
+| 10000 | 5 | JS | 3.6830 | 0.3497 | 0.7294 | 0.1487 | 15.9658 |
+| 10000 | 8 | SciPy | 1.1657 | 0.5333 | 0.9569 | 0.1281 | 3.1729 |
+| 10000 | 8 | wasm-gc | 2.6942 | 1.8981 | 3.7620 | 0.2303 | 11.7645 |
+| 10000 | 8 | JS | 5.7343 | 1.5475 | 2.8273 | 0.2622 | 24.7814 |
+| 100000 | 2 | SciPy | 13.9867 | 0.1156 | 0.1205 | 3.4719 | 7.5693 |
+| 100000 | 2 | wasm-gc | 15.7906 | 0.1061 | 0.1419 | 3.9477 | 27.4153 |
+| 100000 | 2 | JS | 32.3231 | 0.1630 | 0.1876 | 4.9540 | 46.7340 |
+| 100000 | 3 | SciPy | 18.0962 | 0.1291 | 0.1771 | 0.5181 | 8.0006 |
+| 100000 | 3 | wasm-gc | 23.8253 | 0.2036 | 0.2888 | 0.9234 | 32.9766 |
+| 100000 | 3 | JS | 38.9897 | 0.1953 | 0.3303 | 0.8777 | 63.1766 |
+| 100000 | 5 | SciPy | 17.6736 | 0.2650 | 0.4323 | 0.3789 | 23.7046 |
+| 100000 | 5 | wasm-gc | 24.7635 | 0.6207 | 1.2846 | 0.3582 | 62.2599 |
+| 100000 | 5 | JS | 56.3149 | 0.6079 | 1.2310 | 0.3450 | 127.3641 |
+| 100000 | 8 | SciPy | 16.0820 | 1.0957 | 2.0034 | 0.1725 | 26.8942 |
+| 100000 | 8 | wasm-gc | 36.4594 | 4.0409 | 8.6564 | 0.4317 | 113.5196 |
+| 100000 | 8 | JS | 70.8003 | 3.7070 | 7.0619 | 0.3850 | 230.9091 |
+
+SciPy was faster on all builds and cross-tree counts. At 100,000 points
+the wasm-gc k=1 batch was competitive in two dimensions and slower in eight.
+The following separate benchmarks compare with exhaustive search in MoonBit.
 
 These release-mode measurements were rerun on Windows (Intel Core
 i9-14900HX) with Moon `0.1.20261207` (`454d7df`, 2026-12-07). The `wasm-gc` target ran with the

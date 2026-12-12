@@ -50,7 +50,17 @@ fn scan_flags(
     if !a.has_prefix("--") || i + 1 >= argv.length() {
       raise Usage("unexpected argument \"\{a}\"\n" + usage)
     }
-    opts[a.clamped_view(start=2).to_owned()] = argv[i + 1]
+    let key = a.clamped_view(start=2).to_owned()
+    guard [
+      "points", "cols", "label", "metric", "leaf-size", "boxsize", "query", "queries",
+      "box", "pairs", "k", "radius",
+    ].contains(key) else {
+      raise Usage("unknown option \{a}")
+    }
+    if argv[i + 1].has_prefix("--") || argv[i + 1] == "-h" {
+      raise Usage("\{a} requires a value")
+    }
+    opts[key] = argv[i + 1]
     i = i + 2
   }
   Some((opts, format))

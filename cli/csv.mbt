@@ -1,6 +1,6 @@
 ///|
 /// Splits one CSV line, honouring double quotes.
-fn split_line(line : String) -> Array[String] {
+fn split_line(line : String) -> Array[String] raise CliError {
   let out : Array[String] = []
   let cur = StringBuilder()
   let mut quoted = false
@@ -28,6 +28,9 @@ fn split_line(line : String) -> Array[String] {
       cur.write_char(c)
     }
     k = k + 1
+  }
+  if quoted {
+    raise Usage("unclosed CSV quote")
   }
   out.push(cur.to_string().trim().to_owned())
   out
@@ -176,7 +179,7 @@ fn read_point_rows(
 ///
 /// Errors:
 /// - `CliError::Usage` if `text` has no non-empty lines, a named column is missing,
-///   a row has the wrong field count, or any coordinate cell is non-numeric or non-finite.
+///   a quoted field is not closed on the same line, a row has the wrong field count, or any coordinate cell is non-numeric or non-finite.
 ///
 /// ```mbt check
 /// test {
@@ -200,7 +203,14 @@ pub fn read_table(
   if lines.length() == 0 {
     raise Usage("the points file is empty")
   }
-  let header = split_line(lines[0])
+  let first = lines[0]
+  let header = split_line(
+    if first.has_prefix("\uFEFF") {
+      first[1:].to_owned()
+    } else {
+      first
+    },
+  )
   let selected = select_columns(header, cols, label)
   let (rows, labels) = read_point_rows(lines, header, selected)
   let points = @kdtree.Points::from_rows(rows) catch {
