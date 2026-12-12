@@ -20,11 +20,56 @@ jobs:
       - name: moon update
         run: moon update
 
+      - name: Resolve MoonBit dependencies
+        run: moon tree --package
+
       - name: moon check (warnings are errors)
-        run: moon check --deny-warn
+        run: moon check --frozen --deny-warn
 
       - name: moon fmt --check
         run: moon fmt --check
 
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [wasm-gc, js, wasm]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: moon version
+        run: moon version --all
+
+      - name: moon update
+        run: moon update
+
+      - name: Resolve MoonBit dependencies
+        run: moon tree --package
+
+      - name: moon test (${{ matrix.target }})
+        run: moon test --frozen --target ${{ matrix.target }}
+
+  native:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: moon version
+        run: moon version --all
+
+      - name: moon update
+        run: moon update
+
+      - name: Resolve MoonBit dependencies
+        run: moon tree --package
+
       - name: moon test
-        run: moon test
+        run: moon test --frozen --target native
