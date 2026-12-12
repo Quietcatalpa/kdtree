@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
 ### Added
 
 - Periodic boundary support (`BoxSize::Uniform` and `BoxSize::PerAxis`) via the optional `boxsize?` parameter on `KdTree::new` and `--boxsize` in the CLI, supporting toroidal k-NN, radius, seam-crossing box (`lo > hi`), pairs, and neighbor-count queries.
