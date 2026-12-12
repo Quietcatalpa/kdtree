@@ -26,24 +26,92 @@ expected CLI output are described in the [bilingual request / 双语验收说明
 
 ## Install
 
+From the root of your MoonBit project, add the module from [mooncakes](https://mooncakes.io/).
+To start from scratch, run `moon new kd-demo` and enter the `kd-demo` directory first.
+
 ```bash
 moon add Quietcatalpa/kdtree
 ```
 
-## Quick start
+In the package that uses the library, add the import to its `moon.pkg`. For the quick
+start below, the package is `cmd/main`. Merge the import into the existing block if it
+already has one.
 
-```moonbit
-let pts = @kdtree.Points::from_rows([[116.40, 39.90], [117.20, 39.13], [114.51, 38.04], [121.47, 31.23]])
-let tree = @kdtree.KdTree::new(pts)
-for nb in tree.knn([116.0, 39.5], 2) { println("index \{nb.index}  distance \{nb.distance}") }
+```text
+import {
+  "Quietcatalpa/kdtree" @kdtree,
+}
+
+pkgtype(kind: "executable")
 ```
 
-The example prints:
+The import alias makes the package available as `@kdtree` in that package's `.mbt` files.
+
+### Use a local checkout offline
+
+With Moon `0.1.20261207`, declare the dependency in your project's `moon.mod` using the
+version from the checkout, then list both projects in `moon.work` next to `moon.mod`.
+When running offline, also list the already available `moonbitlang/x` module required
+by this checkout. Use your actual paths in the example below.
+
+```text
+// moon.mod
+name = "local/kd-demo"
+
+import {
+  "Quietcatalpa/kdtree@0.2.0",
+}
+```
+
+```text
+// moon.work
+members = [
+  ".",
+  "/path/to/kdtree",
+  "/path/to/kdtree/.mooncakes/moonbitlang/x",
+]
+```
+
+Use the same `moon.pkg` import as above and run the examples with `--frozen`.
+
+## Quick start
+
+Replace `cmd/main/main.mbt` with this program. It finds the two nearest points using the
+default Euclidean metric. The returned index is zero-based in input row order, and the
+distance is measured in the units of the input coordinates.
+
+```moonbit
+fn main {
+  try {
+    let points = @kdtree.Points::from_rows([
+      [116.40, 39.90],
+      [117.20, 39.13],
+      [114.51, 38.04],
+      [121.47, 31.23],
+    ])
+    let tree = @kdtree.KdTree::new(points)
+    for nb in tree.knn([116.0, 39.5], 2) {
+      println("index \{nb.index}  distance \{nb.distance}")
+    }
+  } catch {
+    error => println((error : Error))
+  }
+}
+```
+
+Run it from your project root.
+
+```bash
+moon run --frozen cmd/main
+```
 
 ```text
 index 0  distance 0.565685424949241
 index 1  distance 1.25574678976297
 ```
+
+The periodic and pair-count programs below use APIs introduced in `0.2.0`. To run either one,
+keep the same `moon.pkg` and replace `cmd/main/main.mbt` with the new program.
 
 ## Contents
 
@@ -186,28 +254,37 @@ moon run --frozen cmd/main -- --json --points examples/cities.csv --label city -
 
 ## Periodic boundaries
 
-Pass `boxsize=BoxSize::Uniform(L)` or `boxsize=BoxSize::PerAxis(lengths)` to `KdTree::new` to
-search on a flat torus, matching SciPy's `cKDTree(data, boxsize=...)`. All input points must
+Pass `boxsize=@kdtree.BoxSize::Uniform(L)` or `boxsize=@kdtree.BoxSize::PerAxis(lengths)` to
+`KdTree::new` to search on a flat torus, matching SciPy's `cKDTree(data, boxsize=...)`. All input points must
 lie in `[0, L)` in each dimension. Query points may lie outside `[0, L)` and are wrapped
 into `[0, L)` before measuring distances across seams. For `within_box`, corners satisfy
 `0 <= lo < L` and `0 <= hi <= L`, and `lo[j] > hi[j]` selects the wrapped interval
 `[lo[j], L) ∪ [0, hi[j]]`.
 
 ```moonbit
-let pts = @kdtree.Points::from_rows([[0.25, 0.25], [7.75, 0.25], [4.0, 4.0]])
-let tree = @kdtree.KdTree::new(pts, boxsize=@kdtree.BoxSize::Uniform(8.0))
-for nb in tree.knn([7.875, 0.25], 2, metric=@kdtree.Metric::Manhattan) {
-  println("index \{nb.index}  distance \{nb.distance}")
+fn main {
+  try {
+    let points = @kdtree.Points::from_rows([[0.25, 0.25], [7.75, 0.25], [4.0, 4.0]])
+    let tree = @kdtree.KdTree::new(points, boxsize=@kdtree.BoxSize::Uniform(8.0))
+    for nb in tree.knn([15.875, 0.25], 2, metric=@kdtree.Metric::Manhattan) {
+      println("index \{nb.index}  distance \{nb.distance}")
+    }
+    let ids = tree.within_box([7.5, 0.0], [0.5, 1.0])
+    println("[\{ids.map(i => i.to_string()).join(", ")}]")
+  } catch {
+    error => println((error : Error))
+  }
 }
 ```
 
 ```text
 index 1  distance 0.125
 index 0  distance 0.375
+[0, 1]
 ```
 
-`tree.within_box([7.5, 0.0], [0.5, 1.0])` returns `[0, 1]`. On the command line, `--boxsize`
-takes one length or one per coordinate column and wraps queries automatically:
+On the command line, `--boxsize` takes one length or one per coordinate column and wraps
+queries automatically.
 
 ```bash
 moon run --frozen cmd/main -- --points examples/cities.csv --label city --boxsize 360,180 --query 481.5,37.5 --k 3 --metric l1
@@ -227,18 +304,39 @@ rank  label         distance
 `(i, j)` and `(j, i)` when distinct indices qualify. Duplicate coordinates contribute once per
 index pair. `count_neighbors_many` accepts repeated or unsorted radii and returns `[]` for an
 empty array of radii. Zero and positive infinity are valid radii. If either tree is empty, the
-pair count is zero for each valid radius.
+pair count is zero for each valid radius. Two nonempty trees must have the same dimension and
+must both be Cartesian or share the same period lengths on each axis. Use `pairs_within` to
+list the unique pairs `(i, j)` with `i < j` inside one tree.
 
-The example counts site–stop pairs using the default Euclidean metric.
+This program counts site–stop pairs using the default Euclidean metric.
 
-```bash
-moon run --frozen examples/count_neighbors
+```moonbit
+fn main {
+  try {
+    let sites = @kdtree.KdTree::new(
+      @kdtree.Points::from_rows([[0.0, 0.0], [3.0, 4.0]]),
+    )
+    let stops = @kdtree.KdTree::new(
+      @kdtree.Points::from_rows([[0.0, 0.0], [0.0, 4.0], [3.0, 4.0]]),
+    )
+    let radii : Array[Double] = [0.0, 3.0, 4.0, 5.0]
+    println("Pairs within 4: \{sites.count_neighbors(stops, 4.0)}")
+    let counts = sites.count_neighbors_many(stops, radii)
+    let labels = radii.map(r => r.to_string()).join(", ")
+    let values = counts.map(n => n.to_string()).join(", ")
+    println("Cumulative counts at [\{labels}]: [\{values}]")
+  } catch {
+    error => println((error : Error))
+  }
+}
 ```
 
 ```text
 Pairs within 4: 4
 Cumulative counts at [0, 3, 4, 5]: [2, 3, 4, 6]
 ```
+
+From a checkout of this repository, you can also run `moon run --frozen examples/count_neighbors`.
 
 ## Examples
 
@@ -305,6 +403,10 @@ SciPy `cKDTree` reference in `tools/golden_dbscan.py`.
 
 `knn_many` and `radius_many` take `queries : Array[FixedArray[Double]]`, reuse the same query
 parameters for every row, and return an empty array for an empty batch with valid parameters.
+When storing a query literal in a variable, declare it as
+`let queries : Array[FixedArray[Double]] = [[0.0, 0.0], [1.0, 1.0]]`. Point rows passed to
+`Points::from_rows` use `Array[Array[Double]]`. Convert existing dynamic rows for querying
+with `rows.map(row => FixedArray::from_array(row))`.
 
 For an empty tree, use `[]` as the query point and as each box corner (or a vector of length
 `empty_dim` when `empty_dim > 0`). Valid searches return empty results, and counts and search
@@ -320,6 +422,11 @@ Low-level coordinate helpers do not perform runtime bounds or length checks:
   after building a `KdTree`, because cached node boxes and index permutations assume immutable
   point coordinates.
 * `Metric::distance(a, b)` iterates over `0..<a.length()` and requires `a.length() == b.length()`.
+
+Constructors and queries with input validation raise `KdError`. Use `try ... catch` to
+report invalid input from `fn main`, or match the variants to handle each error separately.
+For example, a one-coordinate query against a two-dimensional tree prints
+`expected 2 coordinates, got 1`.
 
 `KdError::NotFinite` reports `NaN` or either infinity in a point row (`point >= 0`), query
 point, or box corner (`point == -1`).

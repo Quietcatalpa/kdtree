@@ -372,7 +372,7 @@ pub fn KdTree::knn(
 /// Runs `knn` for every query row in `queries`, returning results in input order.
 ///
 /// Parameters:
-/// - `queries`: Array of query vectors, each of length `self.points.dim`.
+/// - `queries`: `Array[FixedArray[Double]]`, with each vector of length `self.points.dim`.
 /// - `k`: Maximum number of neighbors per query; validated even when `queries` is empty.
 /// - `metric`: Distance metric (default `Euclidean`).
 /// - `upper_bound`: Exclusive distance upper bound (default `@double.infinity`);
@@ -387,7 +387,8 @@ pub fn KdTree::knn(
 /// test {
 ///   let pts = @kdtree.Points::from_rows([[0.0], [2.0], [5.0]])
 ///   let tree = @kdtree.KdTree::new(pts)
-///   let res = tree.knn_many([[0.2], [4.9]], 1)
+///   let queries : Array[FixedArray[Double]] = [[0.2], [4.9]]
+///   let res = tree.knn_many(queries, 1)
 ///   assert_eq(res.map(row => row[0].index), [0, 2])
 /// }
 /// ```

@@ -124,7 +124,8 @@ fn[G : Geometry] KdTree::count_sorted_radii(
 /// Either tree may be empty (returning `0L`).
 ///
 /// Parameters:
-/// - `other`: Second tree; nonempty trees must match `self`'s dimension and `boxsize`.
+/// - `other`: Second tree. When both trees are nonempty, they must share the same
+///   dimension and both be Cartesian or have equal period lengths along each axis.
 /// - `r`: Search radius; must be non-negative and not `NaN` (`@double.infinity` is valid).
 /// - `metric`: Distance metric (default `Euclidean`).
 ///
@@ -156,7 +157,8 @@ pub fn KdTree::count_neighbors(
 /// `radii` is empty. Either tree may be empty.
 ///
 /// Parameters:
-/// - `other`: Second tree; nonempty trees must match `self`'s dimension and `boxsize`.
+/// - `other`: Second tree. When both trees are nonempty, they must share the same
+///   dimension and both be Cartesian or have equal period lengths along each axis.
 /// - `radii`: Radii to evaluate; each entry must be non-negative and not `NaN`.
 /// - `metric`: Distance metric (default `Euclidean`).
 ///

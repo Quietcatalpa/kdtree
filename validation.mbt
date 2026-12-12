@@ -1,5 +1,6 @@
 ///|
 /// Errors raised when building `Points` or `KdTree`, or when validating query arguments.
+/// Catch a `KdError` to handle its variants or print it with `println(error)`.
 ///
 /// ```mbt check
 /// test {
@@ -31,6 +32,20 @@ pub(all) suberror KdError {
   )
   /// An argument is out of range (`k < 1`, non-positive `upper_bound`, negative/NaN radius, inverted box, invalid `boxsize`, out-of-range index, or `leaf_size < 1`).
   BadArgument(String)
+}
+
+///|
+/// Formats a validation error for display, including the argument details.
+pub impl Show for KdError with fn output(self, logger) {
+  match self {
+    DimensionMismatch(expected~, got~) =>
+      logger.write_string("expected \{expected} coordinates, got \{got}")
+    NotFinite(point=-1, dim~) =>
+      logger.write_string("query or box corner dimension \{dim} must be finite")
+    NotFinite(point~, dim~) =>
+      logger.write_string("point \{point}, dimension \{dim} must be finite")
+    BadArgument(message) => logger.write_string(message)
+  }
 }
 
 ///|

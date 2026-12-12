@@ -19,6 +19,7 @@ pub(all) suberror KdError {
   NotFinite(point~ : Int32, dim~ : Int32)
   BadArgument(String)
 }
+pub impl Show for KdError
 
 // Types and methods
 #derive(Eq, @debug.Debug)

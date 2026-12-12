@@ -1,4 +1,32 @@
 ///|
+test "KdError displays actionable validation details" {
+  let tree = @kdtree.KdTree::new(@kdtree.Points::from_rows([[0.0, 0.0]]))
+  let wrong_dim = batch_error(() => ignore(tree.knn([0.0], 1)))
+  assert_eq(Show::to_string(wrong_dim), "expected 2 coordinates, got 1")
+  let error : Error = wrong_dim
+  assert_eq(error.to_string(), "expected 2 coordinates, got 1")
+
+  let invalid_query = batch_error(() => {
+    ignore(tree.knn([0.0, @double.not_a_number], 1))
+  })
+  assert_eq(
+    Show::to_string(invalid_query),
+    "query or box corner dimension 1 must be finite",
+  )
+
+  let invalid_point = batch_error(() => {
+    ignore(@kdtree.Points::from_rows([[0.0, @double.infinity]]))
+  })
+  assert_eq(
+    Show::to_string(invalid_point),
+    "point 0, dimension 1 must be finite",
+  )
+
+  let invalid_k = batch_error(() => ignore(tree.knn([0.0, 0.0], 0)))
+  assert_eq(Show::to_string(invalid_k), "k must be at least 1, got 0")
+}
+
+///|
 test "Points::from_rows validates empty_dim and preserves positive empty_dim" {
   assert_eq(
     batch_error(() => ignore(@kdtree.Points::from_rows([], empty_dim=-1))),

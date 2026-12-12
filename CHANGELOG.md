@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `Show` for `KdError`, so callers can print validation errors with the relevant dimensions or argument details.
+
+### Documentation
+
+- Documented consumer package imports, offline workspace setup, runnable library examples, and the types used for batch queries.
+
 ## [0.2.0] - 2026-12-12
 
 ### Added

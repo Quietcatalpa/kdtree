@@ -199,7 +199,7 @@ pub fn KdTree::count_within(
 /// Runs `within_radius` for every query row in `queries`, returning results in input order.
 ///
 /// Parameters:
-/// - `queries`: Array of query vectors, each of length `self.points.dim`.
+/// - `queries`: `Array[FixedArray[Double]]`, with each vector of length `self.points.dim`.
 /// - `r`: Search radius; validated even when `queries` is empty.
 /// - `metric`: Distance metric (default `Euclidean`).
 ///
@@ -211,7 +211,8 @@ pub fn KdTree::count_within(
 /// ```mbt check
 /// test {
 ///   let pts = @kdtree.Points::from_rows([[0.0], [2.0], [5.0]])
-///   let res = @kdtree.KdTree::new(pts).radius_many([[0.0], [5.0]], 0.5)
+///   let queries : Array[FixedArray[Double]] = [[0.0], [5.0]]
+///   let res = @kdtree.KdTree::new(pts).radius_many(queries, 0.5)
 ///   assert_eq(res, [[0], [2]])
 /// }
 /// ```
