@@ -1,0 +1,5 @@
+import {
+  "Quietcatalpa/kdtree/cli",
+}
+
+pkgtype(kind: "foreign_library")

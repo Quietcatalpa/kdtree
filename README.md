@@ -26,6 +26,21 @@ Exact nearest-neighbour, radius, box, pair, and dual-tree neighbor-count queries
 The example finds the three nearest pickup sites on a city grid. The request, input files, and
 expected CLI output are described in the [bilingual request / 双语验收说明](examples/quickstart/REQUEST.md).
 
+### Check a changed input
+
+Move the query to the Museum, check zero distance, and verify tie ordering and the switch from Manhattan to Euclidean distance.
+
+With MoonBit, Python 3.9+ and Node.js 22+ on PATH, run
+`python scripts/review.py` from the repository root. No pip or npm dependencies
+are needed. The [review script](scripts/review.py) checks formatting, warnings,
+the exact fixture output and process exit codes. It builds the [in-memory
+example](examples/browser/browser.mbt) for JS and runs [the additional
+checks](scripts/review.mjs) against that build. Three PASS lines indicate success.
+The regular MoonBit test suite is separate.
+
+The CLI prints `error:` and exits with code 2 on invalid requests. Help and
+successful requests exit with code 0.
+
 ## Install
 
 From the root of your MoonBit project, add the module from [mooncakes](https://mooncakes.io/).
