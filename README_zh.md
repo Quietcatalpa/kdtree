@@ -142,6 +142,17 @@ moon test --frozen --target wasm
 
 ## 性能
 
+在 20,000 个二维均匀随机点中查找 5 个最近邻，每次暴力搜索要计算 20,000 个距离。[早期样本](https://github.com/Quietcatalpa/kdtree/blob/0c61b79370d1e9542cfa8b4c2f0f28358eb856c7/README.md)使用种子 11，200 次查询平均计算 27.27 个距离，约为 27 次。当前示例使用 ChaCha8 和种子 `kdtree-query-work-stats-20261211`，欧氏距离、叶容量 16，200 次查询平均计算 29.81 个距离。换一组点或查询位置，访问的节点和计算次数都会变化。
+
+在仓库根目录运行 `moon run --frozen examples/work_stats` 可复核下表。计数表示算法执行的操作量，耗时另见下方的计时测试。
+
+| 维度 | 平均距离计算次数 | 平均访问节点数 |
+|---:|---:|---:|
+| 2 | 29.81 | 16.995 |
+| 3 | 56.375 | 25.63 |
+| 5 | 172.855 | 65.245 |
+| 8 | 766.135 | 239.345 |
+
 准备[指定 Python 依赖](tools/requirements.txt)，运行 `python tools/compare.py`。[实测数据](tools/compare/results.csv)来自作者的 Windows 笔记本，使用 Moon 0.1.20261207、Node 24.15.0、NumPy 2.2.6 和 SciPy 1.15.3。MoonBit 使用 release 构建。两端用同一随机序列，叶大小为 16，SciPy 关闭 `balanced_tree` 和 `compact_nodes`。
 
 单位为毫秒。Build 是一次建树的耗时，其余列为 64 个查询点一整批的耗时。Radius 和 Count 使用半径 0.05，前者返回排序后的索引，后者与预先建好的查询树做双树计数。预热一轮后取三轮中位数，每轮 k 近邻和半径查询各取十批平均值。排除输入生成、编译和启动。脚本核对 k=5 的索引和、点对总数，并在 MoonBit 内对照半径命中数。

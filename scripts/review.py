@@ -28,6 +28,12 @@ def main():
     invoke("moon", "check", "--deny-warn")
     invoke("moon", "fmt", "--check")
     check(args, reference)
+    stats = invoke("moon", "run", "--frozen", "examples/work_stats")
+    rows = stats.strip().splitlines()[2:]
+    for name in ("README.md", "README_zh.md"):
+        guide = (ROOT / name).read_text(encoding="utf-8")
+        if len(rows) != 4 or "\n".join(rows) not in guide:
+            raise ValueError(f"Fixed-seed work counts differ from {name}: {stats}")
     if not invoke("moon", "run", "--frozen", "cmd/main", "--", "--help").startswith("usage:"):
         raise ValueError("Missing CLI help")
     check(["--bad-input"], "error:", False)

@@ -488,6 +488,11 @@ points or box corners, mismatched `boxsize` in `count_neighbors`, out-of-range p
   and `max_gap`) so subtrees are pruned or accepted across periodic seams. Non-periodic trees
   specialize to the Cartesian path with zero period checks inside the search loops.
 
+The [earlier benchmark](https://github.com/Quietcatalpa/kdtree/blob/0c61b79370d1e9542cfa8b4c2f0f28358eb856c7/README.md) used seed 11 and reported 27.27 distance
+evaluations per 2D query (about 27). The current reproducible sample uses a
+different seed and averages 29.81. These are input-dependent counts, not
+elapsed times or worst-case bounds.
+
 The table shows mean work over 200 L2 queries with 20,000 points, `k = 5`, and `leaf_size = 16`.
 Each dimension starts from the ChaCha8 seed `kdtree-query-work-stats-20261211` and samples
 coordinates uniformly in `[-5, 5)`. Brute-force search computes 20,000 distances per query.
