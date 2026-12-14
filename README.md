@@ -6,9 +6,9 @@ Exact nearest-neighbour, radius, box, pair, and dual-tree neighbor-count queries
 
 ## Quick start for reviewers / 评审快速上手
 
-1. Install [MoonBit](https://www.moonbitlang.com/download) and run `moon version`.
-   The example was verified with `moon 0.1.20261207`.
-   安装 MoonBit 并运行 `moon version`，本示例使用上述版本验证。
+1. Install [MoonBit](https://www.moonbitlang.com/download) and run `moon version --all`.
+   Tested with `moon 0.1.20261207` and `moonc v1.0.0-rc2`.
+   安装 MoonBit 后核对编译器版本，参赛要求为 `moonc v1.0.0-rc1` 或更高。
 2. Clone the repository and enter its root. 克隆仓库并进入根目录。
 
    ```text
