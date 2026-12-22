@@ -168,7 +168,7 @@ keep the same `moon.pkg` and replace `cmd/main/main.mbt` with the new program.
 
 ## Command line
 
-Unknown option names and flags supplied in place of values are rejected. A UTF-8 BOM on the points header is accepted. Quoted fields must close on the same line.
+Unknown option names and flags supplied in place of values are rejected. A UTF-8 BOM on the points header is accepted. Quoted fields must close on the same line. Files must be UTF-8: Excel's plain "CSV" uses the system code page (GBK on Chinese Windows), and the CLI then asks for "CSV UTF-8 (Comma delimited)".
 
 Single k-NN query on a CSV table:
 

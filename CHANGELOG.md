@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- CSV files that are not UTF-8 (Excel's default "CSV" on Chinese Windows) are reported as such instead of printing garbled labels or an unknown column.
+
 ## [0.3.0] - 2026-12-15
 
 ### Fixed

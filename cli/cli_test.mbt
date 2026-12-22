@@ -552,3 +552,34 @@ test "unfinished quotes cannot turn malformed input into valid points or queries
     assert_eq(message, "unclosed CSV quote")
   }
 }
+
+///|
+test "undecodable files are reported as an encoding problem" {
+  // A GBK file: unknown column, garbled label. UTF-16: every second byte is 0.
+  let files = [
+    ("\u{FFFD}\u{FFFD},x,y\na,0,0\n", "city"),
+    ("city,x,y\n\u{FFFD}\u{FFFD},0,0\n", "city"),
+    ("c\u{0}i\u{0},\u{0}x\u{0}\n0,0\n", "x"),
+  ]
+  for file in files {
+    let (text, label) = file
+    let message = @cli.run(
+      ["--points", "p.csv", "--label", label, "--query", "0,0"],
+      _ => text,
+    ) catch {
+      @cli.Usage(message) => message
+    }
+    inspect(
+      message,
+      content=(
+        #|p.csv is not UTF-8 text; in Excel, save it as "CSV UTF-8 (Comma delimited)"
+      ),
+    )
+  }
+  // Undecodable text in a column the query does not use is harmless.
+  let out = @cli.run(
+    ["--points", "p.csv", "--cols", "x,y", "--query", "0,0", "--k", "1"],
+    _ => "note,x,y\n\u{FFFD},0,0\n",
+  )
+  assert_false(out.contains("error"))
+}

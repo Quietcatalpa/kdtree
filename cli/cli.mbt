@@ -62,6 +62,20 @@ fn read_input(
 }
 
 ///|
+/// Whether `text` was read from a file in another encoding: readers replace
+/// bytes they cannot decode by U+FFFD, and UTF-16 leaves NUL characters.
+fn is_garbled(text : String) -> Bool {
+  text.contains("\u{FFFD}") || text.contains("\u{0}")
+}
+
+///|
+fn not_utf8(path : String) -> CliError {
+  Usage(
+    "\{path} is not UTF-8 text; in Excel, save it as \"CSV UTF-8 (Comma delimited)\"",
+  )
+}
+
+///|
 fn build_tree(
   command : Command,
   table : Table,
@@ -132,7 +146,13 @@ pub fn run(
     None => return usage
   }
   let text = read_input(command.points_path, read_file)
-  let table = read_table(text, command.columns, command.label)
+  let table = read_table(text, command.columns, command.label) catch {
+    _ if is_garbled(text) => raise not_utf8(command.points_path)
+    e => raise e
+  }
+  if table.labels.any(is_garbled) {
+    raise not_utf8(command.points_path)
+  }
   let tree = build_tree(command, table)
   let result = execute_request(
     command.request,
