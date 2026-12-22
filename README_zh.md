@@ -127,7 +127,7 @@ moon run --frozen examples/dbscan
 
 建树时沿包围盒最长边按中点划分，必要时移动切分面。遍历用显式栈，最近邻搜索优先访问较近的子树，并用到包围盒的下界剪枝。`knn_with_stats` 可查看访问节点和计算距离的次数。`KdError` 区分维度不符、非有限坐标和无效参数。详见[接口列表](pkg.generated.mbti)。
 
-本轮每个后端均通过 994 项测试。CI 还配置了实验性的 native 任务，其失败不会阻塞其他后端。常规测试直接使用仓库内的参照数据，无须安装 Python。在源码根目录运行以下检查。
+完整测试共 994 项，CI 在 wasm-gc、js、wasm、native 四个后端上各跑一遍。常规测试直接使用仓库内的参照数据，无须安装 Python。在源码根目录运行以下检查。
 
 ```bash
 moon fmt --check
@@ -189,5 +189,7 @@ moon test --frozen --target wasm
 ## 限制与参考
 
 建树后不能增删点。极度不均匀的分布可能令建树时间达到平方量级。等距点的顺序和第 k 名选择可能与 SciPy 不同，浮点舍入也可能改变恰好落在边界上的点。暂不支持近似搜索、其他距离度量或 GPU 加速。
+
+mooncakes 上的几个空间索引解决的是不同问题。`yiwnagmolu/moonhnsw` 面向高维向量，返回近似结果。`LING71671/moon_strtree`、`tc-adventureking/rbush` 和 `ZYK-ai-nb/moon-geo` 是 R 树，按矩形或几何体的重叠关系检索。`varalla/supercluster` 按缩放级别聚合地图标记，内部使用二维 k-d 树。kdtree 索引任意维的点，精确返回最近邻、半径内的点和点对计数，支持三种距离和周期边界，每种查询都与 SciPy `cKDTree` 对照。
 
 采用 [MIT 许可证](LICENSE)。滑动中点策略参考 Maneewongvatana 与 Mount（1999），数值对照依赖 SciPy、NumPy。详见[资料来源](README.md#references)和[开发说明](README.md#development-notes)。

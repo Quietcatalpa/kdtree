@@ -146,6 +146,7 @@ keep the same `moon.pkg` and replace `cmd/main/main.mbt` with the new program.
 - [How it is verified](#how-it-is-verified)
 - [Not in scope](#not-in-scope)
 - [Known limitations](#known-limitations)
+- [Related packages](#related-packages)
 - [Development notes](#development-notes)
 - [References](#references)
 - [License](#license)
@@ -747,14 +748,14 @@ wasm-gc-initial,sparse,after,1.6265625,1.2453125,1.18125,1.3390625,1.1734375,1.2
 
 ### Tested backends
 
-The full test suite passes on `wasm-gc`, `js` (Node.js), and `wasm`. CI tests each
-target in its own matrix job. The CSV quick start also runs on all three targets.
-The Ubuntu `native` CI job is experimental and allowed to fail.
+The full test suite passes on all four MoonBit backends: `wasm-gc`, `js` (Node.js), `wasm`
+and `native`. CI runs it on each of them in its own job on Ubuntu.
 
 ```bash
 moon test --frozen --target wasm-gc
 moon test --frozen --target js
 moon test --frozen --target wasm
+moon test --frozen --target native   # needs a C compiler
 ```
 
 ### Test coverage
@@ -869,6 +870,16 @@ moon coverage analyze --frozen
   the number of points. Construction, queries, and depth reporting use explicit stacks with
   auxiliary storage proportional to depth in the worst case. Repeatedly peeling off a single
   point during construction can take quadratic time for a fixed dimension.
+
+## Related packages
+
+Spatial indexes on mooncakes.io answer different questions. `yiwnagmolu/moonhnsw` returns
+approximate neighbours for high-dimensional embeddings. `LING71671/moon_strtree`,
+`tc-adventureking/rbush` and `ZYK-ai-nb/moon-geo` are R-trees that index rectangles and
+geometries by overlap. `varalla/supercluster` groups map markers by zoom level and keeps 2-D
+k-d trees internally for that purpose. `kdtree` indexes points of any dimension and returns exact
+nearest neighbours, radius sets and pair counts under three metrics, also with periodic
+boundaries, with SciPy `cKDTree` as the reference for every query.
 
 ## Development notes
 

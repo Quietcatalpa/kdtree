@@ -6,3 +6,7 @@ examples/quickstart/*.qps text eol=lf
 examples/quickstart/*.md text eol=lf
 examples/quickstart/*.sh text eol=lf
 examples/quickstart/run.ps1 text eol=crlf
+# Reference data written by tools/gen_*.py: collapsed in diffs, not counted as source.
+*_gen_test.mbt linguist-generated=true
+*_gen_wbtest.mbt linguist-generated=true
+testdata/golden/** linguist-generated=true
