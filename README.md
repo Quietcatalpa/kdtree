@@ -76,7 +76,7 @@ by this checkout. Use your actual paths in the example below.
 name = "local/kd-demo"
 
 import {
-  "Quietcatalpa/kdtree@0.3.0",
+  "Quietcatalpa/kdtree@0.3.1",
 }
 ```
 
