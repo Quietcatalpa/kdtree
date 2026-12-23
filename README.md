@@ -750,7 +750,8 @@ wasm-gc-initial,sparse,after,1.6265625,1.2453125,1.18125,1.3390625,1.1734375,1.2
 ### Tested backends
 
 The full test suite passes on all four MoonBit backends: `wasm-gc`, `js` (Node.js), `wasm`
-and `native`. CI runs it on each of them in its own job on Ubuntu.
+and `native`. CI runs it on each of them in its own job on Ubuntu. The quick start and
+the tests also run on Windows and on ARM Linux (`native` included).
 
 ```bash
 moon test --target wasm-gc

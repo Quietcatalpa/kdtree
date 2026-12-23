@@ -129,7 +129,7 @@ moon run examples/dbscan
 
 建树时沿包围盒最长边按中点划分，必要时移动切分面。遍历用显式栈，最近邻搜索优先访问较近的子树，并用到包围盒的下界剪枝。`knn_with_stats` 可查看访问节点和计算距离的次数。`KdError` 区分维度不符、非有限坐标和无效参数。详见[接口列表](pkg.generated.mbti)。
 
-完整测试共 994 项，CI 在 wasm-gc、js、wasm、native 四个后端上各跑一遍。常规测试直接使用仓库内的参照数据，无须安装 Python。在源码根目录运行以下检查。
+完整测试共 994 项，CI 在 wasm-gc、js、wasm、native 四个后端上各跑一遍。Windows 和 ARM 架构的 Linux（含 native）上也会跑评审脚本和测试。常规测试直接使用仓库内的参照数据，无须安装 Python。在源码根目录运行以下检查。
 
 ```bash
 moon fmt --check
