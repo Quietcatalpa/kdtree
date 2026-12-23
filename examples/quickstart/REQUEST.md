@@ -26,7 +26,8 @@ If distances tie, list the site that appears earlier in the CSV first.
 
 1. Install MoonBit from the [official download page](https://www.moonbitlang.com/download) and
    run `moon version`. This example was verified with `moon 0.1.20261207 (454d7df 2026-12-07)`.
-   安装 MoonBit 并运行 `moon version`。本示例使用上述版本验证，Moon 会自动获取项目依赖。
+   On a new installation, run `moon update` once to fetch the package index.
+   安装 MoonBit 并运行 `moon version`。本示例使用上述版本验证。新装的 MoonBit 先运行一次 `moon update` 获取包索引。
 2. Clone the repository and enter its root. If you already have the source, open its root.
    克隆仓库并进入根目录。如果已有源码，直接进入根目录。
 
@@ -36,7 +37,7 @@ If distances tie, list the site that appears earlier in the CSV first.
    ```
 
 3. Run the script for your shell. Moon fetches the project dependencies automatically.
-   运行与你的终端对应的脚本。
+   运行与你的终端对应的脚本，Moon 会自动下载项目依赖。
 
    Bash (Linux / macOS):
 

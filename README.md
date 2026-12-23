@@ -7,13 +7,14 @@ Exact nearest-neighbour, radius, box, pair, and dual-tree neighbor-count queries
 ## Quick start for reviewers / 评审快速上手
 
 1. Install [MoonBit](https://www.moonbitlang.com/download) and run `moon version --all`.
-   Tested with `moon 0.1.20261207` and `moonc v1.0.0-rc2`.
+   Tested with `moonc v1.0.0-rc2` and `v1.0.0-rc3`.
    安装 MoonBit 后核对编译器版本，参赛要求为 `moonc v1.0.0-rc1` 或更高。
-2. Clone the repository and enter its root. 克隆仓库并进入根目录。
+2. Clone the repository, enter its root and fetch the package index. 克隆仓库，进入根目录，获取包索引。
 
    ```text
    git clone https://github.com/Quietcatalpa/kdtree.git
    cd kdtree
+   moon update
    ```
 
 3. Run `bash examples/quickstart/run.sh` or `./examples/quickstart/run.ps1` in PowerShell.
@@ -119,7 +120,7 @@ fn main {
 Run it from your project root.
 
 ```bash
-moon run --frozen cmd/main
+moon run cmd/main
 ```
 
 ```text
@@ -174,7 +175,7 @@ Unknown option names and flags supplied in place of values are rejected. A UTF-8
 Single k-NN query on a CSV table:
 
 ```bash
-moon run --frozen cmd/main -- --points examples/cities.csv --label city --query 121.5,37.5 --k 3 --metric l1
+moon run cmd/main -- --points examples/cities.csv --label city --query 121.5,37.5 --k 3 --metric l1
 ```
 
 ```text
@@ -190,7 +191,7 @@ and no header. Put coordinates in the order selected by `--cols` (or in points-f
 with the label column skipped). Blank lines are skipped, and result groups follow the query order.
 
 ```bash
-moon run --frozen cmd/main -- --points examples/cities.csv --label city --queries examples/city_queries.csv --k 2 --metric l1
+moon run cmd/main -- --points examples/cities.csv --label city --queries examples/city_queries.csv --k 2 --metric l1
 ```
 
 ```text
@@ -211,7 +212,7 @@ Use `--radius R` in place of `--k K` for a single or batch radius query. A zero 
 points at the exact query coordinates.
 
 ```bash
-moon run --frozen cmd/main -- --points examples/cities.csv --label city --query 116.4,39.9 --radius 0
+moon run cmd/main -- --points examples/cities.csv --label city --query 116.4,39.9 --radius 0
 ```
 
 ```text
@@ -257,7 +258,7 @@ distance calculations during the search. A subtree accepted in full contributes 
 zero point distance calculations. Box searches always have zero distance evaluations.
 
 ```bash
-moon run --frozen cmd/main -- --points examples/cities.csv --label city --query 121.5,37.5 --k 2 --metric l1 --json
+moon run cmd/main -- --points examples/cities.csv --label city --query 121.5,37.5 --k 2 --metric l1 --json
 ```
 
 ```json
@@ -265,7 +266,7 @@ moon run --frozen cmd/main -- --points examples/cities.csv --label city --query 
 ```
 
 ```bash
-moon run --frozen cmd/main -- --json --points examples/cities.csv --label city --queries examples/city_queries.csv --radius 0.1
+moon run cmd/main -- --json --points examples/cities.csv --label city --queries examples/city_queries.csv --radius 0.1
 ```
 
 ```json
@@ -307,7 +308,7 @@ On the command line, `--boxsize` takes one length or one per coordinate column a
 queries automatically.
 
 ```bash
-moon run --frozen cmd/main -- --points examples/cities.csv --label city --boxsize 360,180 --query 481.5,37.5 --k 3 --metric l1
+moon run cmd/main -- --points examples/cities.csv --label city --boxsize 360,180 --query 481.5,37.5 --k 3 --metric l1
 ```
 
 ```text
@@ -356,13 +357,13 @@ Pairs within 4: 4
 Cumulative counts at [0, 3, 4, 5]: [2, 3, 4, 6]
 ```
 
-From a checkout of this repository, you can also run `moon run --frozen examples/count_neighbors`.
+From a checkout of this repository, you can also run `moon run examples/count_neighbors`.
 
 ## Examples
 
 ### k-NN half-moon classification
 
-`moon run --frozen examples/knn_classify` classifies 200 held-out points of two interleaved half-moons by a
+`moon run examples/knn_classify` classifies 200 held-out points of two interleaved half-moons by a
 majority vote of their k nearest training points:
 
 ```text
@@ -384,8 +385,8 @@ are marked as noise (`-1`). DBSCAN lives solely in the example package while the
 library remains focused on spatial indexing.
 
 ```bash
-moon run --frozen examples/dbscan
-moon run --frozen examples/dbscan -- --eps 0.25 --min-samples 5 --csv
+moon run examples/dbscan
+moon run examples/dbscan -- --eps 0.25 --min-samples 5 --csv
 ```
 
 Run without `--csv` to print cluster sizes, noise count, and core-point count; pass `--csv`
@@ -499,7 +500,7 @@ Each dimension starts from the ChaCha8 seed `kdtree-query-work-stats-20261211` a
 coordinates uniformly in `[-5, 5)`. Brute-force search computes 20,000 distances per query.
 
 ```bash
-moon run --frozen examples/work_stats
+moon run examples/work_stats
 ```
 
 | dimension | distances computed | nodes visited |
@@ -565,8 +566,8 @@ i9-14900HX) with Moon `0.1.20261207` (`454d7df`, 2026-12-07). The `wasm-gc` targ
 matching `moonrun` and the `js` target ran with Node.js v24.15.0.
 
 ```bash
-moon run --frozen --release --target wasm-gc examples/bench
-moon run --frozen --release --target js examples/bench
+moon run --release --target wasm-gc examples/bench
+moon run --release --target js examples/bench
 ```
 
 The benchmark generates points and 64 query vectors with a fixed ChaCha8 seed. Each coordinate
@@ -630,8 +631,8 @@ so the tree prunes fewer subtrees.
 ### Bounded k-NN candidates
 
 ```bash
-moon run --frozen --release --target wasm-gc examples/bench -- --knn-heap
-moon run --frozen --release --target js examples/bench -- --knn-heap
+moon run --release --target wasm-gc examples/bench -- --knn-heap
+moon run --release --target js examples/bench -- --knn-heap
 ```
 
 The seeded cases reuse the original ChaCha8 seed `kdtree-benchmark-seed-20261211-1`
@@ -752,10 +753,10 @@ The full test suite passes on all four MoonBit backends: `wasm-gc`, `js` (Node.j
 and `native`. CI runs it on each of them in its own job on Ubuntu.
 
 ```bash
-moon test --frozen --target wasm-gc
-moon test --frozen --target js
-moon test --frozen --target wasm
-moon test --frozen --target native   # needs a C compiler
+moon test --target wasm-gc
+moon test --target js
+moon test --target wasm
+moon test --target native   # needs a C compiler
 ```
 
 ### Test coverage
@@ -832,21 +833,21 @@ precedence.
 Golden regeneration was verified with CPython 3.13.5, NumPy 2.2.6, and SciPy 1.15.3.
 Use the formatter bundled with Moon `0.1.20261207 (454d7df)`. From the repository root,
 generate the JSON fixtures and raw MoonBit tests first, then run `moon fmt` to reproduce
-the checked-in MoonBit formatting before running `moon test --frozen`.
+the checked-in MoonBit formatting before running `moon test`.
 
 ```bash
 python -m pip install -r tools/requirements.txt   # only to regenerate golden data
 python tools/gen_golden.py
 moon fmt
-moon test --frozen
+moon test
 ```
 
 To collect line coverage locally for the core library package:
 
 ```bash
-moon test --enable-coverage --frozen
+moon test --enable-coverage
 moon coverage report
-moon coverage analyze --frozen
+moon coverage analyze
 ```
 
 ## Not in scope

@@ -1,5 +1,5 @@
 ///|
-/// `moon run --frozen examples/dbscan`
+/// `moon run examples/dbscan`
 fn main {
   let all = @env.args()
   // drop the program path (and the script path under node)

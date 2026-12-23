@@ -8,20 +8,22 @@
 
 六个取货点中，离坐标 (2, 1) 最近的三个是哪几个？用曼哈顿距离模拟只能沿横纵方向走的街区，检查同距离的候选点如何排序。
 
-安装 [MoonBit](https://www.moonbitlang.com/download)（用 `moon version --all` 检查，编译器至少为 `moonc v1.0.0-rc1`，本例使用 rc2），下载[仓库源码](https://github.com/Quietcatalpa/kdtree)，进入包含 `moon.mod` 的根目录。首次运行需要能下载依赖，或已有 `moonbitlang/x@0.5.10` 缓存。按所用终端选一条命令运行。
+安装 [MoonBit](https://www.moonbitlang.com/download)（用 `moon version --all` 检查，编译器至少为 `moonc v1.0.0-rc1`，rc2 和 rc3 均已测试），下载[仓库源码](https://github.com/Quietcatalpa/kdtree)，进入包含 `moon.mod` 的根目录。按所用终端选一组命令运行，首次运行需要联网。`moon update` 获取包索引，装好 MoonBit 后运行一次即可。
 
 ```bash
+moon update
 bash examples/quickstart/run.sh
 ```
 
 ```powershell
+moon update
 .\examples\quickstart\run.ps1
 ```
 
 脚本把 [request.txt](examples/quickstart/request.txt) 中的参数传给命令行程序，统一换行符后，逐字比较[预期输出](examples/quickstart/expected_output.txt)。成功时显示 `OK: output matches expected_output.txt`。要查看原始结果，直接运行下方命令。
 
 ```bash
-moon run --frozen cmd/main -- --points examples/quickstart/points.csv --label label --query 2,1 --k 3 --metric l1
+moon run cmd/main -- --points examples/quickstart/points.csv --label label --query 2,1 --k 3 --metric l1
 ```
 
 Library 距离为 1，Depot 和 Market 距离都为 3，后两者按输入行号排列。
@@ -62,7 +64,7 @@ pkgtype(kind: "executable")
 
 ### 最小示例
 
-将下面的程序保存到 `cmd/main/main.mbt`，在自己的项目根目录运行 `moon run --frozen cmd/main`。
+将下面的程序保存到 `cmd/main/main.mbt`，在自己的项目根目录运行 `moon run cmd/main`。
 
 ```moonbit
 fn main {
@@ -114,11 +116,11 @@ index 1  distance 1.25574678976297
 点集 CSV 首行是表头。`--label` 指定标签，`--cols` 指定坐标列及其顺序。默认使用标签以外的所有列。批量查询文件没有表头，每行放一个查询点。解析器支持表头 BOM、引号内逗号和双引号转义，带引号的字段须在同一行闭合。拼错选项或缺少参数值时程序会报错。
 
 ```bash
-moon run --frozen cmd/main -- --points examples/cities.csv --label city --query 121.5,37.5 --k 3 --metric l1
-moon run --frozen cmd/main -- --points examples/cities.csv --label city --queries examples/city_queries.csv --k 2 --metric l1
-moon run --frozen examples/count_neighbors
-moon run --frozen examples/knn_classify
-moon run --frozen examples/dbscan
+moon run cmd/main -- --points examples/cities.csv --label city --query 121.5,37.5 --k 3 --metric l1
+moon run cmd/main -- --points examples/cities.csv --label city --queries examples/city_queries.csv --k 2 --metric l1
+moon run examples/count_neighbors
+moon run examples/knn_classify
+moon run examples/dbscan
 ```
 
 `--query`、`--queries`、`--box` 和 `--pairs` 四选一。点查询可以指定 `--k` 或 `--radius`，`--json` 用于程序读取。最后三个例子分别演示站点与服务点的配对计数、双月形数据分类和密度聚类。
@@ -131,11 +133,11 @@ moon run --frozen examples/dbscan
 
 ```bash
 moon fmt --check
-moon check --frozen --deny-warn
-moon build --frozen
-moon test --frozen --target wasm-gc
-moon test --frozen --target js
-moon test --frozen --target wasm
+moon check --deny-warn
+moon build
+moon test --target wasm-gc
+moon test --target js
+moon test --target wasm
 ```
 
 对照 SciPy 1.15.3 的 cKDTree，并用穷举搜索验证查询结果。随机差分测试含 288 组点集，NumPy 种子为 20261272，覆盖多种维度、叶大小、重复点及查询边界。参见[随机样本](testdata/golden/random_differential.json)和[完整验证方法](README.md#how-it-is-verified)。
@@ -144,7 +146,7 @@ moon test --frozen --target wasm
 
 在 20,000 个二维均匀随机点中查找 5 个最近邻，每次暴力搜索要计算 20,000 个距离。[早期样本](https://github.com/Quietcatalpa/kdtree/blob/0c61b79370d1e9542cfa8b4c2f0f28358eb856c7/README.md)使用种子 11，200 次查询平均计算 27.27 个距离，约为 27 次。当前示例使用 ChaCha8 和种子 `kdtree-query-work-stats-20261211`，欧氏距离、叶容量 16，200 次查询平均计算 29.81 个距离。换一组点或查询位置，访问的节点和计算次数都会变化。
 
-在仓库根目录运行 `moon run --frozen examples/work_stats` 可复核下表。计数表示算法执行的操作量，耗时另见下方的计时测试。
+在仓库根目录运行 `moon run examples/work_stats` 可复核下表。计数表示算法执行的操作量，耗时另见下方的计时测试。
 
 | 维度 | 平均距离计算次数 | 平均访问节点数 |
 |---:|---:|---:|
