@@ -149,6 +149,7 @@ keep the same `moon.pkg` and replace `cmd/main/main.mbt` with the new program.
 - [Known limitations](#known-limitations)
 - [Related packages](#related-packages)
 - [Development notes](#development-notes)
+- [Third-party projects](#third-party-projects)
 - [References](#references)
 - [License](#license)
 
@@ -896,22 +897,22 @@ AI tools were used to help write code, tests, and documentation. The design (sli
 tree, deterministic tie order, brute-force reference) and the verification method are the
 author's, and every result is checked by the tests above.
 
+## Third-party projects
+
+This is an independent implementation. No source code is copied from the projects below.
+
+| Project | License | Used for |
+|---|---|---|
+| [SciPy 1.15.3 `cKDTree`](https://github.com/scipy/scipy/tree/v1.15.3/scipy/spatial/ckdtree) | [BSD-3-Clause](https://github.com/scipy/scipy/blob/v1.15.3/LICENSE.txt) | Reference results of the golden tests, including rectangular queries on scaled coordinates and periodic boundaries (`boxsize`). The dual-tree pair count follows the box pruning [documented for `count_neighbors`](https://docs.scipy.org/doc/scipy-1.15.3/reference/generated/scipy.spatial.cKDTree.count_neighbors.html). The floating-point comparison refers to its [`distance.h`](https://github.com/scipy/scipy/blob/v1.15.3/scipy/spatial/ckdtree/src/distance.h) |
+| [NumPy 2.2.6](https://github.com/numpy/numpy/tree/v2.2.6) | [BSD-3-Clause](https://github.com/numpy/numpy/blob/v2.2.6/LICENSE.txt) | Seeded random points and queries in the golden data |
+| [MoonBit core](https://github.com/moonbitlang/core) | [Apache-2.0](https://github.com/moonbitlang/core/blob/main/LICENSE) | Run-time dependency (`json`, `random`, `bench`, `env`, `math`). Its [`math.hypot`](https://github.com/moonbitlang/core/tree/main/math) is the reference for scaling Euclidean norms by powers of two, a method it attributes to [musl](https://musl.libc.org/) (MIT) |
+| [`moonbitlang/x` 0.5.10](https://mooncakes.io/docs/moonbitlang/x) | [Apache-2.0](https://mooncakes.io/docs/moonbitlang/x) | Run-time dependency: file reading in `cmd/main` |
+
 ## References
 
-* SciPy 1.15.3, `scipy.spatial.cKDTree` — reference for the golden tests, including
-  `query_ball_point` on scaled coordinates for rectangular queries and `boxsize` for periodic
-  boundary conditions (BSD-3-Clause).
-* The dual-tree pair count follows the box-pruning approach documented for
-  [SciPy 1.15.3 `cKDTree.count_neighbors`](https://docs.scipy.org/doc/scipy-1.15.3/reference/generated/scipy.spatial.cKDTree.count_neighbors.html)
-  ([BSD-3-Clause](https://github.com/scipy/scipy/blob/v1.15.3/LICENSE.txt)). The implementation
-  and [synthetic pair-count fixtures](testdata/golden/count_neighbors.json) are original to
-  this project ([MIT](LICENSE)).
-* NumPy 2.2.6 — seeded random point sets and query coordinates for the golden data, including
-  the synthetic integer grids with duplicates and the 20-D boundary dataset (BSD-3-Clause).
-* The [randomized differential fixture](testdata/golden/random_differential.json) is synthetic
-  data generated for this project with NumPy ([MIT](LICENSE)). The floating-point comparison
-  uses the versioned [SciPy 1.15.3 distance implementation](https://github.com/scipy/scipy/blob/v1.15.3/scipy/spatial/ckdtree/src/distance.h)
-  as a reference ([BSD-3-Clause](https://github.com/scipy/scipy/blob/v1.15.3/LICENSE.txt)).
+* The [pair-count fixtures](testdata/golden/count_neighbors.json) and the
+  [randomized differential fixture](testdata/golden/random_differential.json) are synthetic data
+  generated for this project ([MIT](LICENSE)).
 * [Reviewer quick-start pickup sites](examples/quickstart/points.csv) — fictional labels and
   city-grid coordinates created for this project ([MIT](LICENSE)).
 * [Sample city coordinates](examples/cities.csv) and [sample city queries](examples/city_queries.csv) —
@@ -926,11 +927,6 @@ author's, and every result is checked by the tests above.
   created for this project. The [array-backed binary max-heap](knn_candidates.mbt) is implemented
   here under [MIT](LICENSE) using the standard
   [binary heap structure described by NIST](https://xlinux.nist.gov/dads/HTML/binaryheap.html).
-* MoonBit core (`json`, `random`, `bench`, `env`, `math`) and `moonbitlang/x/fs` — CLI JSON
-  serialization and parsing, file reading in `cmd/main`, seeded sampling for randomized CLI
-  comparisons and synthetic benchmark inputs, and monotonic timing for the benchmark (Apache-2.0).
-* MoonBit core, `math.hypot` — reference for power-of-two scaling in Euclidean norms
-  (Apache-2.0, with scaling attributed to musl under MIT).
 * J. L. Bentley (1975), "Multidimensional binary search trees used for associative searching",
   *Communications of the ACM* 18(9).
 * J. H. Friedman, J. L. Bentley, R. A. Finkel (1977), "An algorithm for finding best matches in

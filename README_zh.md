@@ -194,4 +194,15 @@ moon test --target wasm
 
 mooncakes 上的几个空间索引解决的是不同问题。`yiwnagmolu/moonhnsw` 面向高维向量，返回近似结果。`LING71671/moon_strtree`、`tc-adventureking/rbush` 和 `ZYK-ai-nb/moon-geo` 是 R 树，按矩形或几何体的重叠关系检索。`varalla/supercluster` 按缩放级别聚合地图标记，内部使用二维 k-d 树。kdtree 索引任意维的点，精确返回最近邻、半径内的点和点对计数，支持三种距离和周期边界，每种查询都与 SciPy `cKDTree` 对照。
 
-采用 [MIT 许可证](LICENSE)。滑动中点策略参考 Maneewongvatana 与 Mount（1999），数值对照依赖 SciPy、NumPy。详见[资料来源](README.md#references)和[开发说明](README.md#development-notes)。
+采用 [MIT 许可证](LICENSE)。滑动中点策略参考 Maneewongvatana 与 Mount（1999）。详见[资料来源](README.md#references)和[开发说明](README.md#development-notes)。
+
+## 第三方项目与许可证
+
+本项目独立实现，没有复制下列项目的源代码。
+
+| 项目 | 许可证 | 用途 |
+|---|---|---|
+| [SciPy 1.15.3 `cKDTree`](https://github.com/scipy/scipy/tree/v1.15.3/scipy/spatial/ckdtree) | [BSD-3-Clause](https://github.com/scipy/scipy/blob/v1.15.3/LICENSE.txt) | 对照测试的参照结果。双树点对计数采用其文档介绍的包围盒剪枝思路，浮点比较参考其 `distance.h` |
+| [NumPy 2.2.6](https://github.com/numpy/numpy/tree/v2.2.6) | [BSD-3-Clause](https://github.com/numpy/numpy/blob/v2.2.6/LICENSE.txt) | 用固定种子生成测试点和查询点 |
+| [MoonBit core](https://github.com/moonbitlang/core) | [Apache-2.0](https://github.com/moonbitlang/core/blob/main/LICENSE) | 运行时依赖。欧氏距离按 2 的幂缩放的做法参考其 [`math.hypot`](https://github.com/moonbitlang/core/tree/main/math)，该做法源自 [musl](https://musl.libc.org/)（MIT） |
+| [`moonbitlang/x` 0.5.10](https://mooncakes.io/docs/moonbitlang/x) | [Apache-2.0](https://mooncakes.io/docs/moonbitlang/x) | 运行时依赖，读取文件 |
